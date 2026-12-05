@@ -55,7 +55,7 @@ opt() { python3 -c 'import json, sys; print(json.load(open("/data/options.json")
 
 # The MacBook's headphone jack can report "unplugged" even with a cable in, and PulseAudio
 # then plays to the internal speakers and mutes the jack. Pin the port the speakers are on.
-SINK="$(awk -F'= *' '/^default-sink/ {print $2}' /etc/pulse/client.conf 2>/dev/null || true)"
+SINK="$(awk -F'= *' '/^default-sink/ {gsub(/[[:space:]]+$/, "", $2); print $2}' /etc/pulse/client.conf 2>/dev/null || true)"
 [ -n "$SINK" ] || SINK="$(pactl get-default-sink 2>/dev/null || true)"
 PORT="$(opt output_port headphones)"
 if [ "$PORT" != "auto" ] && [ -n "$SINK" ]; then
