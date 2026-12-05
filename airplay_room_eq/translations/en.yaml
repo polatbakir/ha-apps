@@ -28,3 +28,8 @@ configuration:
   test_tone:
     name: Test tone on start
     description: Plays a 3 s 440 Hz tone on the selected output when the app starts, to check the speakers without AirPlay.
+  output_port:
+    name: Output port
+    description: >-
+      Which socket of the selected sound card to play from. headphones = the 3.5 mm jack,
+      even when the MacBook reports nothing plugged in. auto lets PulseAudio choose.

@@ -51,6 +51,21 @@ while [ ! -f /var/run/avahi-daemon/pid ]; do
     sleep 1
 done
 
+opt() { python3 -c 'import json, sys; print(json.load(open("/data/options.json")).get(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
+
+# The MacBook's headphone jack can report "unplugged" even with a cable in, and PulseAudio
+# then plays to the internal speakers and mutes the jack. Pin the port the speakers are on.
+SINK="$(awk -F'= *' '/^default-sink/ {print $2}' /etc/pulse/client.conf 2>/dev/null || true)"
+[ -n "$SINK" ] || SINK="$(pactl get-default-sink 2>/dev/null || true)"
+PORT="$(opt output_port headphones)"
+if [ "$PORT" != "auto" ] && [ -n "$SINK" ]; then
+    if pactl set-sink-port "$SINK" "analog-output-$PORT" 2>/tmp/port.err; then
+        log "Output port on $SINK set to $PORT"
+    else
+        log "Could not set port $PORT on $SINK: $(cat /tmp/port.err)"
+    fi
+fi
+
 # Diagnostics: show where PulseAudio will send the audio, and whether that output is muted.
 if command -v pactl >/dev/null 2>&1; then
     log "PulseAudio client config: $(grep -v '^#' /etc/pulse/client.conf 2>/dev/null | grep . | tr '\n' ' ')"
@@ -58,7 +73,7 @@ if command -v pactl >/dev/null 2>&1; then
     pactl list sinks 2>&1 | grep -E '^Sink #|^[[:space:]]+(State|Name|Mute|Volume|Active Port):|^[[:space:]]+[a-z0-9-]+-output-[a-z0-9-]+:' | sed 's/^[[:space:]]*/[pa] /' || true
 fi
 
-if [ "$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("test_tone", False))')" = "True" ]; then
+if [ "$(opt test_tone False)" = "True" ]; then
     log "Playing a 3 s test tone (440 Hz, -12 dBFS) on the selected output"
     python3 /opt/airplay-eq/tone.py /tmp/test-tone.wav
     if paplay /tmp/test-tone.wav; then log "Test tone finished"; else log "Test tone FAILED (paplay exit $?)"; fi
