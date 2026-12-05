@@ -25,3 +25,6 @@ configuration:
     description: soxr is the cleanest; use basic only if the CPU is overloaded.
   log_level:
     name: Log level
+  test_tone:
+    name: Test tone on start
+    description: Plays a 3 s 440 Hz tone on the selected output when the app starts, to check the speakers without AirPlay.

@@ -51,5 +51,18 @@ while [ ! -f /var/run/avahi-daemon/pid ]; do
     sleep 1
 done
 
+# Diagnostics: show where PulseAudio will send the audio, and whether that output is muted.
+if command -v pactl >/dev/null 2>&1; then
+    log "PulseAudio client config: $(grep -v '^#' /etc/pulse/client.conf 2>/dev/null | grep . | tr '\n' ' ')"
+    pactl info 2>&1 | grep -E 'Server (Name|Version)|Default Sink' | sed 's/^/[pa] /' || true
+    pactl list sinks 2>&1 | grep -E '^Sink #|^[[:space:]]+(State|Name|Mute|Volume|Active Port):|^[[:space:]]+[a-z0-9-]+-output-[a-z0-9-]+:' | sed 's/^[[:space:]]*/[pa] /' || true
+fi
+
+if [ "$(python3 -c 'import json; print(json.load(open("/data/options.json")).get("test_tone", False))')" = "True" ]; then
+    log "Playing a 3 s test tone (440 Hz, -12 dBFS) on the selected output"
+    python3 /opt/airplay-eq/tone.py /tmp/test-tone.wav
+    if paplay /tmp/test-tone.wav; then log "Test tone finished"; else log "Test tone FAILED (paplay exit $?)"; fi
+fi
+
 log "Starting shairport-sync (AirPlay 2)"
 exec /usr/local/bin/shairport-sync -c /etc/shairport-sync.conf

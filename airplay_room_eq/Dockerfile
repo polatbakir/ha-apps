@@ -3,7 +3,7 @@
 ARG BUILD_FROM
 FROM mikebrady/shairport-sync:5.6.3
 
-RUN apk add --no-cache python3
+RUN apk add --no-cache python3 pulseaudio-utils
 
 COPY rootfs /
 RUN chmod +x /opt/airplay-eq/start.sh
