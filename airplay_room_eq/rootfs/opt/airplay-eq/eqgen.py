@@ -187,9 +187,9 @@ def impulse_response(coeffs, fs):
     # trim: keep up to where a 10 ms window falls below -120 dB of the peak
     peak = max(abs(v) for v in x) or 1.0
     win = max(1, fs // 100)
-    end = max_n
+    end = MIN_IR_SAMPLES
     thresh = (peak * 1e-6) ** 2 * win
-    for i in range(max_n - win, 0, -win):
+    for i in range(((max_n - 1) // win) * win, -1, -win):
         acc = sum(v * v for v in x[i:i + win])
         if acc > thresh:
             end = min(max_n, i + 2 * win)
@@ -295,6 +295,11 @@ def build(options, outdir, conf_path):
         "pulseaudio =",
         "{",
         f"\tapplication_name = {conf_string(name)};",
+        "};",
+        "",
+        "metadata =",
+        "{",
+        '\tenabled = "no";',
         "};",
         "",
         "diagnostics =",
