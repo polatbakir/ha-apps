@@ -217,7 +217,7 @@ def conf_string(value):
     return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def build(options, outdir, conf_path):
+def build(options, outdir, conf_path, state_path="/data/eq_state.json"):
     os.makedirs(outdir, exist_ok=True)
     name = (options.get("airplay_name") or "AirPlay Room EQ").strip()
     eq_enabled = bool(options.get("eq_enabled", True))
@@ -225,13 +225,31 @@ def build(options, outdir, conf_path):
     interpolation = options.get("interpolation", "soxr")
     verbosity = 1 if options.get("log_level") == "debug" else 0
 
+    volume_profile = options.get("volume_profile", "flat")
+    volume_range_db = int(options.get("volume_range_db", 40))
+
     filters, file_preamp = parse_filters(options.get("filters", []))
     user_preamp = options.get("preamp_db")
     report = {"name": name, "filters": filters, "eq_active": False}
 
+    # The EQ can be switched live from Home Assistant; that choice is kept in state_path
+    # until the "EQ on" option itself is changed.
+    eq_on = eq_enabled
+    try:
+        with open(state_path) as fh:
+            saved = json.load(fh)
+        if saved.get("opt") == eq_enabled:
+            eq_on = bool(saved.get("on", eq_enabled))
+    except (OSError, ValueError):
+        pass
+    with open(state_path, "w") as fh:
+        json.dump({"opt": eq_enabled, "on": eq_on}, fh)
+    report["eq_on"] = eq_on
+
     dsp_lines = ['\tconvolution_enabled = "no";']
-    if eq_enabled and filters:
-        files, gains, lengths = [], [], []
+    switch = {"eq": None, "flat": None}
+    if filters:
+        files, flat_files, irs, lengths, preamps = [], [], {}, [], {}
         for fs in SAMPLE_RATES:
             coeffs = [biquad(f, fs) for f in filters]
             peak_db = max_gain_db(coeffs, fs)
@@ -241,33 +259,38 @@ def build(options, outdir, conf_path):
                 preamp = min(file_preamp, -peak_db) if peak_db > 0 else file_preamp
             else:
                 preamp = -(peak_db + 0.5) if peak_db > 0 else 0.0
-            ir = impulse_response(coeffs, fs)
             scale = 10 ** (preamp / 20)
-            ir = [v * scale for v in ir]
-            sample_peak = max(abs(v) for v in ir)
-            post_gain = 0.0
-            if sample_peak > 0.98:  # keep the PCM file in range; restore the level in shairport
-                shrink = 0.98 / sample_peak
-                ir = [v * shrink for v in ir]
-                post_gain = -20 * math.log10(shrink)
-            path = os.path.join(outdir, f"ir_{fs}.wav")
-            write_wav_pcm32(path, ir, fs)
-            files.append(path)
-            gains.append(post_gain)
-            lengths.append(len(ir) / fs)
+            irs[fs] = [v * scale for v in impulse_response(coeffs, fs)]
+            preamps[fs] = preamp
+            lengths.append(len(irs[fs]) / fs)
             report.setdefault("per_rate", {})[fs] = {
                 "max_boost_db": round(peak_db, 2), "preamp_db": round(preamp, 2),
-                "ir_ms": round(1000 * len(ir) / fs, 1), "post_gain_db": round(post_gain, 2),
+                "ir_ms": round(1000 * len(irs[fs]) / fs, 1),
             }
-        gain = max(gains)
+        # One shared scale keeps every PCM file in range; shairport's convolution_gain
+        # restores the level. EQ and flat files share it, so switching never jumps in level.
+        sample_peak = max(max(abs(v) for v in ir) for ir in irs.values())
+        shrink = min(1.0, 0.98 / sample_peak)
+        gain = -20 * math.log10(shrink)
+        for fs in SAMPLE_RATES:
+            path = os.path.join(outdir, f"ir_{fs}.wav")
+            write_wav_pcm32(path, [v * shrink for v in irs[fs]], fs)
+            files.append(path)
+            flat = [0.0] * 256
+            flat[0] = 10 ** (preamps[fs] / 20) * shrink   # same level as the EQ, no filtering
+            flat_path = os.path.join(outdir, f"flat_{fs}.wav")
+            write_wav_pcm32(flat_path, flat, fs)
+            flat_files.append(flat_path)
+            report["per_rate"][fs]["post_gain_db"] = round(gain, 2)
+        switch = {"eq": ",".join(files), "flat": ",".join(flat_files)}
         dsp_lines = [
             '\tconvolution_enabled = "yes";',
-            f"\tconvolution_ir_files = {conf_string(','.join(files))};",
+            f"\tconvolution_ir_files = {conf_string(switch['eq'] if eq_on else switch['flat'])};",
             f"\tconvolution_gain = {gain:.2f};",
             f"\tconvolution_max_length_in_seconds = {min(MAX_IR_SECONDS, max(lengths) + 0.01):.3f};",
             "\tconvolution_thread_pool_size = 2;",
         ]
-        report["eq_active"] = True
+        report["eq_active"] = eq_on
         coeffs48 = [biquad(f, 48000) for f in filters]
         pre48 = report["per_rate"][48000]["preamp_db"]
         report["response_db"] = {
@@ -283,6 +306,8 @@ def build(options, outdir, conf_path):
         '\toutput_backend = "pulseaudio";',
         f"\tinterpolation = {conf_string(interpolation)};",
         f"\taudio_backend_latency_offset_in_seconds = {latency_ms / 1000:.3f};",
+        f"\tvolume_range_db = {volume_range_db};",
+        f"\tvolume_control_profile = {conf_string(volume_profile)};",
         '\tsix_channel_mode = "off";',
         '\teight_channel_mode = "off";',
         "};",
@@ -314,6 +339,8 @@ def build(options, outdir, conf_path):
     os.replace(tmp, conf_path)
     with open(os.path.join(outdir, "summary.json"), "w") as fh:
         json.dump(report, fh, indent=2)
+    with open(os.path.join(outdir, "files.json"), "w") as fh:
+        json.dump(switch, fh)
     return report
 
 
@@ -322,22 +349,24 @@ def main():
     ap.add_argument("--options", default="/data/options.json")
     ap.add_argument("--outdir", default="/data/eq")
     ap.add_argument("--conf", default="/etc/shairport-sync.conf")
+    ap.add_argument("--state", default="/data/eq_state.json")
     args = ap.parse_args()
     with open(args.options) as fh:
         options = json.load(fh)
     try:
-        report = build(options, args.outdir, args.conf)
+        report = build(options, args.outdir, args.conf, args.state)
     except FilterError as exc:
         print(f"[eq] ERROR: {exc}", file=sys.stderr)
         return 2
-    if report["eq_active"]:
-        print(f"[eq] {len(report['filters'])} filter(s) active")
+    if report["filters"]:
+        state = "ON" if report["eq_on"] else "OFF (flat at the same level)"
+        print(f"[eq] {len(report['filters'])} filter(s) loaded, EQ {state}; switchable live from Home Assistant")
         for fs, info in report["per_rate"].items():
             print(f"[eq]   {fs} Hz: max boost {info['max_boost_db']} dB, preamp {info['preamp_db']} dB, "
                   f"IR {info['ir_ms']} ms, gain after convolution {info['post_gain_db']} dB")
-        print("[eq] net response (dB): " + ", ".join(f"{k} Hz {v:+.1f}" for k, v in report["response_db"].items()))
+        print("[eq] EQ response (dB): " + ", ".join(f"{k} Hz {v:+.1f}" for k, v in report["response_db"].items()))
     else:
-        print("[eq] EQ off (eq_enabled is false or no filters set): playing flat")
+        print("[eq] No EQ filters set: playing flat")
     return 0
 
 

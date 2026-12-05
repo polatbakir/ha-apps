@@ -4,7 +4,9 @@ configuration:
     description: Name shown in the AirPlay menu on the iPhone and the Apple TV.
   eq_enabled:
     name: EQ on
-    description: Turn off to compare against the flat, uncorrected sound.
+    description: >-
+      Starting state of the EQ. A Home Assistant switch (hassio.app_stdin with eq_on / eq_off)
+      can change it live; that choice is kept until you change this option.
   filters:
     name: EQ filters
     description: >-
@@ -33,3 +35,13 @@ configuration:
     description: >-
       Which socket of the selected sound card to play from. headphones = the 3.5 mm jack,
       even when the MacBook reports nothing plugged in. auto lets PulseAudio choose.
+  volume_profile:
+    name: Volume curve
+    description: >-
+      flat = every step of the iPhone volume changes the level by the same number of dB,
+      which sounds even. standard and dasl_tapered change faster at low volume.
+  volume_range_db:
+    name: Volume range (dB)
+    description: >-
+      Distance between the lowest and the highest iPhone volume. Smaller means bigger
+      steps and a louder minimum; 40 suits a speaker with its own volume knob.

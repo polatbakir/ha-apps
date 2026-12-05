@@ -1,5 +1,5 @@
 name: AirPlay 2 Room EQ
-version: "0.1.3"
+version: "0.2.0"
 slug: airplay_room_eq
 description: AirPlay 2 receiver with a room-correction parametric EQ, playing through this machine's audio output
 url: https://github.com/mikebrady/shairport-sync
@@ -11,6 +11,7 @@ boot: auto
 host_network: true
 audio: true
 realtime: true
+stdin: true
 options:
   airplay_name: Z337
   eq_enabled: true
@@ -20,6 +21,8 @@ options:
   log_level: info
   test_tone: false
   output_port: headphones
+  volume_profile: flat
+  volume_range_db: 40
 schema:
   airplay_name: str
   eq_enabled: bool
@@ -31,3 +34,5 @@ schema:
   log_level: list(info|debug)
   test_tone: bool
   output_port: list(headphones|speaker|auto)
+  volume_profile: list(flat|dasl_tapered|standard)
+  volume_range_db: int(30,96)

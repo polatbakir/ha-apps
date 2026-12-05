@@ -6,7 +6,7 @@ log() { echo "[airplay-eq] $*"; }
 export XDG_RUNTIME_DIR=/tmp
 
 mkdir -p /data/eq
-if ! python3 /opt/airplay-eq/eqgen.py --options /data/options.json --outdir /data/eq --conf /etc/shairport-sync.conf; then
+if ! python3 /opt/airplay-eq/eqgen.py --options /data/options.json --outdir /data/eq --conf /etc/shairport-sync.conf --state /data/eq_state.json; then
     log "The EQ filters could not be read. Fix them in the app's Configuration tab and restart."
     exit 1
 fi
@@ -79,5 +79,10 @@ if [ "$(opt test_tone False)" = "True" ]; then
     if paplay /tmp/test-tone.wav; then log "Test tone finished"; else log "Test tone FAILED (paplay exit $?)"; fi
 fi
 
+# Live EQ switch: Home Assistant's hassio.app_stdin writes eq_on / eq_off to our stdin.
+exec 3<&0
+python3 /opt/airplay-eq/control.py <&3 &
+exec 3<&-
+
 log "Starting shairport-sync (AirPlay 2)"
-exec /usr/local/bin/shairport-sync -c /etc/shairport-sync.conf
+exec /usr/local/bin/shairport-sync -c /etc/shairport-sync.conf </dev/null

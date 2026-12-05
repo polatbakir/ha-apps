@@ -25,3 +25,17 @@ The log shows the net response at standard frequencies after every start. Turn
 
 The preamp is automatic: the whole signal is lowered by the largest boost, so the EQ
 can't clip. Turn the speakers up to make up the level.
+
+## Switching the EQ from Home Assistant
+
+The EQ can be switched on and off live, without restarting the app. Call the
+`hassio.app_stdin` action with this app and `input: eq_on`, `eq_off` or `eq_toggle`,
+for example from an automation driven by an `input_boolean`. Off plays flat at the same
+level, so the volume doesn't jump. The choice survives restarts until you change the
+**EQ on** option.
+
+## Volume
+
+**Volume curve** `flat` makes every step of the iPhone or Apple TV volume change the level
+by the same number of dB. **Volume range** sets the span from the lowest step to the
+highest; 40 dB suits speakers that have their own volume knob.
