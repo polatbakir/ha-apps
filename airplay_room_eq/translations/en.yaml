@@ -1,0 +1,27 @@
+configuration:
+  airplay_name:
+    name: AirPlay name
+    description: Name shown in the AirPlay menu on the iPhone and the Apple TV.
+  eq_enabled:
+    name: EQ on
+    description: Turn off to compare against the flat, uncorrected sound.
+  filters:
+    name: EQ filters
+    description: >-
+      One filter per line. REW / Equalizer APO export lines work as they are
+      (e.g. "Filter 1: ON PK Fc 63 Hz Gain -6.0 dB Q 4.3"), as does shorthand
+      such as "PK 63 -6 4.3", "LS 105 3 0.71" or "HP 25". A "Preamp: -x dB" line is accepted.
+  preamp_db:
+    name: Preamp (dB)
+    description: >-
+      Leave empty to set it automatically, just low enough that EQ boosts can't clip.
+  latency_offset_ms:
+    name: Lip-sync offset (ms)
+    description: >-
+      Shifts audio against the AirPlay timing. Negative plays earlier. Leave at 0
+      unless the audio is still out of sync after Wireless Audio Sync.
+  interpolation:
+    name: Clock-drift correction
+    description: soxr is the cleanest; use basic only if the CPU is overloaded.
+  log_level:
+    name: Log level

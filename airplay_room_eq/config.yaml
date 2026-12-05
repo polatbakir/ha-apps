@@ -1,0 +1,29 @@
+name: AirPlay 2 Room EQ
+version: "0.1.0"
+slug: airplay_room_eq
+description: AirPlay 2 receiver with a room-correction parametric EQ, playing through this machine's audio output
+url: https://github.com/mikebrady/shairport-sync
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+host_network: true
+audio: true
+realtime: true
+options:
+  airplay_name: Z337
+  eq_enabled: true
+  filters: []
+  latency_offset_ms: 0
+  interpolation: soxr
+  log_level: info
+schema:
+  airplay_name: str
+  eq_enabled: bool
+  filters:
+    - str
+  preamp_db: float(-40,0)?
+  latency_offset_ms: int(-1000,1000)
+  interpolation: list(soxr|basic|auto)
+  log_level: list(info|debug)
