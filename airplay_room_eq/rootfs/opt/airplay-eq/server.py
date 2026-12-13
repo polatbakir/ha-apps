@@ -386,6 +386,18 @@ class Handler(BaseHTTPRequestHandler):
 COMMAND = re.compile(r"eq_(on|off|toggle)|preset\s*[:=]\s*([^\"\n\r]+?)\s*(?=[\"\n\r])")
 
 
+def unescape(text):
+    """Home Assistant JSON-encodes the input, so non-ASCII arrives as \\uXXXX escapes."""
+    for _ in range(2):
+        if "\\" not in text:
+            break
+        try:
+            text = json.loads('"' + text.replace('"', '\\"') + '"')
+        except ValueError:
+            break
+    return text.strip()
+
+
 def stdin_loop():
     buf = ""
     while True:
@@ -405,7 +417,7 @@ def stdin_loop():
                     cur = bool(read_json(STATE, {}).get("on", True))
                     switch_eq((not cur) if cmd == "toggle" else cmd == "on", from_panel=False)
                 else:
-                    apply_preset(m.group(2))
+                    apply_preset(unescape(m.group(2)))
             except Exception as exc:  # noqa: BLE001
                 log(f"Command failed: {exc}")
         buf = buf[last:][-512:]

@@ -141,9 +141,14 @@ def find(data, key):
     for p in data["presets"]:
         if p["id"] == key:
             return p
+    key = str(key).strip()
     for p in data["presets"]:
-        if p["name"].casefold() == str(key).strip().casefold():
+        if p["name"].casefold() == key.casefold():
             return p
+    if key.isdigit():  # "4" plays the preset named "4 · …"
+        for p in data["presets"]:
+            if p["name"].split(" ", 1)[0] == key:
+                return p
     return None
 
 

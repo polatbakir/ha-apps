@@ -53,7 +53,8 @@ for example from an automation driven by an `input_boolean`. Off plays flat at t
 level, so the volume doesn't jump. The choice survives restarts until you change the
 **EQ on** option. The panel's switch keeps `input_boolean.z337_eq` in step.
 
-`input: "preset:4 · Punchy"` plays a saved preset by name.
+`input: "preset:4 · Punchy"` plays a saved preset by name; `preset:4` plays the preset whose
+name starts with "4 ".
 
 ## Volume
 
