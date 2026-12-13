@@ -1,5 +1,5 @@
 name: AirPlay 2 Room EQ
-version: "0.2.0"
+version: "0.3.0"
 slug: airplay_room_eq
 description: AirPlay 2 receiver with a room-correction parametric EQ, playing through this machine's audio output
 url: https://github.com/mikebrady/shairport-sync
@@ -12,6 +12,11 @@ host_network: true
 audio: true
 realtime: true
 stdin: true
+ingress: true
+ingress_port: 8742
+panel_icon: mdi:equalizer
+panel_title: Z337 EQ
+homeassistant_api: true
 options:
   airplay_name: Z337
   eq_enabled: true

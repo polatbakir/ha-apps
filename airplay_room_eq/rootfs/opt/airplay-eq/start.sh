@@ -79,9 +79,10 @@ if [ "$(opt test_tone False)" = "True" ]; then
     if paplay /tmp/test-tone.wav; then log "Test tone finished"; else log "Test tone FAILED (paplay exit $?)"; fi
 fi
 
-# Live EQ switch: Home Assistant's hassio.app_stdin writes eq_on / eq_off to our stdin.
+# Visual EQ panel (Ingress) + live control. Home Assistant's hassio.app_stdin writes
+# eq_on / eq_off / eq_toggle / preset:<name> to our stdin, which the panel server reads.
 exec 3<&0
-python3 /opt/airplay-eq/control.py <&3 &
+python3 /opt/airplay-eq/server.py <&3 &
 exec 3<&-
 
 log "Starting shairport-sync (AirPlay 2)"

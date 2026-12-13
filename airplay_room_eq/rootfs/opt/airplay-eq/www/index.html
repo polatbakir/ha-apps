@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Z337 EQ</title>
+<style>
+:root{
+  --bg:#f4f5f7; --card:#ffffff; --fg:#1c1f24; --muted:#6b7280; --line:#e3e6ea; --grid:#eceef1; --grid2:#dcdfe4;
+  --accent:#e0702b; --accent-weak:rgba(224,112,43,.14); --ok:#1f9d6a; --room:#8a94a3; --result:#2f7de1; --target:#b07fd6;
+  --danger:#d8443a; --chip:#eef0f3; --shadow:0 1px 2px rgba(0,0,0,.06),0 2px 10px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#111315; --card:#1b1e22; --fg:#e8eaed; --muted:#9aa1ab; --line:#2a2f35; --grid:#22262b; --grid2:#2e3339;
+    --accent:#ff8a3d; --accent-weak:rgba(255,138,61,.16); --ok:#3ccf91; --room:#7b8594; --result:#5aa2ff; --target:#c79cf0;
+    --danger:#ff6b5f; --chip:#262a30; --shadow:none; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:980px;margin:0 auto;padding:12px 12px 96px}
+header{display:flex;align-items:center;gap:12px;margin:4px 2px 10px}
+header h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+header .sp{flex:1}
+.status{font-size:13px;color:var(--muted);margin:-4px 2px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--chip);color:var(--fg)}
+.badge.warn{background:var(--accent-weak);color:var(--accent)}
+.badge.ok{background:rgba(31,157,106,.14);color:var(--ok)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+#graph{width:100%;height:340px;display:block;touch-action:none;cursor:crosshair;border-radius:10px}
+@media (min-width:760px){#graph{height:400px}}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.chip{border:1px solid var(--line);background:var(--chip);color:var(--fg);border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px}
+.chip i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.chip.off{opacity:.45}
+.hint{font-size:12px;color:var(--muted);margin-left:auto}
+button{font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:var(--fg);padding:8px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.danger{color:var(--danger)}
+button.small{padding:5px 9px;font-size:13px;border-radius:8px}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 8px;width:100%;min-width:0}
+input[type=range]{padding:0;accent-color:var(--accent)}
+input[type=checkbox]{width:auto;accent-color:var(--accent)}
+.flist{display:flex;flex-direction:column;gap:4px}
+.fi{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;cursor:pointer;border:1px solid transparent;font-variant-numeric:tabular-nums}
+.fi:hover{background:var(--chip)}
+.fi.sel{border-color:var(--accent);background:var(--accent-weak)}
+.fi.dis{opacity:.45}
+.fi .n{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.fi .t{font-weight:600;width:28px}
+.fi .v{flex:1;display:flex;gap:10px;flex-wrap:wrap}
+.plist{display:flex;flex-direction:column;gap:6px}
+.pi{border:1px solid var(--line);border-radius:11px;padding:8px;display:flex;gap:10px;align-items:center;cursor:pointer}
+.pi.act{border-color:var(--accent);background:var(--accent-weak)}
+.pi canvas{width:84px;height:38px;flex:none;border-radius:6px;background:var(--bg)}
+.pi .m{flex:1;min-width:0}
+.pi .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pi .sub{font-size:12px;color:var(--muted)}
+.pacts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px 94px}
+.switch{position:relative;width:52px;height:30px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:var(--grid2);border-radius:999px;transition:.2s;cursor:pointer}
+.switch span:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.switch input:checked+span{background:var(--ok)}
+.switch input:checked+span:before{transform:translateX(22px)}
+.eqlabel{font-size:13px;font-weight:600}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);z-index:5}
+.bar .in{max-width:980px;margin:0 auto;display:flex;gap:8px;align-items:center}
+.bar .msg{flex:1;font-size:13px;color:var(--muted);min-width:0}
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:.95}
+.toast.err{background:var(--danger);color:#fff}
+.empty{color:var(--muted);font-size:13px;padding:6px 2px}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Z337 EQ</h1>
+    <div class="sp"></div>
+    <span class="eqlabel" id="eqtxt">EQ</span>
+    <label class="switch" title="EQ aç/kapat (A/B)"><input type="checkbox" id="eqsw"><span></span></label>
+  </header>
+  <div class="status" id="status">Yükleniyor…</div>
+
+  <div class="card">
+    <canvas id="graph"></canvas>
+    <div class="legend" id="legend"></div>
+    <div class="note">Noktaları sürükle: frekans ve kazanç. Boş yere çift dokun: yeni filtre. Q için aşağıdaki kaydırıcıyı ya da fare tekerleğini kullan.</div>
+  </div>
+
+  <div class="card" id="editor" hidden>
+    <h2 id="edtitle">Filtre</h2>
+    <div class="grid2">
+      <label class="f">Tip
+        <select id="ftype">
+          <option value="PK">PK · Peak</option><option value="LS">LS · Low shelf</option>
+          <option value="HS">HS · High shelf</option><option value="HP">HP · High-pass</option>
+          <option value="LP">LP · Low-pass</option><option value="NO">NO · Notch</option>
+        </select></label>
+      <label class="f">Frekans (Hz)<input id="ffreq" type="number" inputmode="decimal" step="1" min="10" max="24000"></label>
+      <label class="f">Kazanç (dB)<input id="fgain" type="number" inputmode="decimal" step="0.5" min="-30" max="20"></label>
+      <label class="f">Q<input id="fq" type="number" inputmode="decimal" step="0.1" min="0.1" max="30"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span style="font-size:12px;color:var(--muted)">geniş</span>
+      <input id="fqr" type="range" min="0" max="1000" style="flex:1">
+      <span style="font-size:12px;color:var(--muted)">dar</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="row" style="gap:6px;font-size:14px"><input type="checkbox" id="fon"> Açık</label>
+      <div style="flex:1"></div>
+      <button class="small danger" id="fdel">Filtreyi sil</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Filtreler</h2>
+    <div class="flist" id="flist"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="small" id="fadd">+ Filtre ekle</button>
+      <div style="flex:1"></div>
+      <label class="row" style="gap:6px;font-size:13px;color:var(--muted)">Preamp (dB)
+        <input id="preamp" type="number" inputmode="decimal" step="0.5" min="-40" max="0" style="width:84px"></label>
+    </div>
+    <div class="note" id="prenote"></div>
+  </div>
+
+  <div class="card">
+    <h2>Presetler</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="pname" placeholder="Yeni preset adı" style="flex:1;min-width:140px">
+      <button class="small" id="psave">Yeni preset olarak kaydet</button>
+      <button class="small" id="pover" hidden></button>
+    </div>
+    <div class="plist" id="plist"></div>
+  </div>
+</div>
+
+<div class="bar"><div class="in">
+  <div class="msg" id="barmsg"></div>
+  <label class="row" style="gap:6px;font-size:13px" title="Her değişiklikten sonra otomatik uygula"><input type="checkbox" id="live"> Canlı</label>
+  <button id="revert">Geri al</button>
+  <button class="primary" id="apply">Uygula</button>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const GAIN = new Set(["PK","LS","HS"]);
+const FS = 48000, FMIN = 20, FMAX = 20000;
+const S = {state:null, filters:[], preamp:null, presetId:null, sel:-1, room:null,
+  show:{eq:true, room:true, result:true, target:false}, live:false, busy:false, queued:false,
+  yr:null, drag:null, lastTap:null, openPreset:null, confirmDel:null, renaming:null};
+
+// ---------------------------------------------------------------- DSP (RBJ cookbook, same as the app)
+function coeffs(f){
+  const freq = Math.min(f.freq, FS*0.49), w0 = 2*Math.PI*freq/FS, cw = Math.cos(w0), sw = Math.sin(w0);
+  const al = sw/(2*f.q), A = Math.pow(10, (GAIN.has(f.type)? f.gain:0)/40);
+  let b, a;
+  switch(f.type){
+    case "PK": b=[1+al*A,-2*cw,1-al*A]; a=[1+al/A,-2*cw,1-al/A]; break;
+    case "LS": { const k=2*Math.sqrt(A)*al; b=[A*((A+1)-(A-1)*cw+k),2*A*((A-1)-(A+1)*cw),A*((A+1)-(A-1)*cw-k)]; a=[(A+1)+(A-1)*cw+k,-2*((A-1)+(A+1)*cw),(A+1)+(A-1)*cw-k]; break; }
+    case "HS": { const k=2*Math.sqrt(A)*al; b=[A*((A+1)+(A-1)*cw+k),-2*A*((A-1)+(A+1)*cw),A*((A+1)+(A-1)*cw-k)]; a=[(A+1)-(A-1)*cw+k,2*((A-1)-(A+1)*cw),(A+1)-(A-1)*cw-k]; break; }
+    case "LP": b=[(1-cw)/2,1-cw,(1-cw)/2]; a=[1+al,-2*cw,1-al]; break;
+    case "HP": b=[(1+cw)/2,-(1+cw),(1+cw)/2]; a=[1+al,-2*cw,1-al]; break;
+    case "NO": b=[1,-2*cw,1]; a=[1+al,-2*cw,1-al]; break;
+  }
+  return [b[0]/a[0], b[1]/a[0], b[2]/a[0], a[1]/a[0], a[2]/a[0]];
+}
+function magDb(c, f){
+  const w = 2*Math.PI*f/FS, c1=Math.cos(w), s1=-Math.sin(w), c2=Math.cos(2*w), s2=-Math.sin(2*w);
+  const nr=c[0]+c[1]*c1+c[2]*c2, ni=c[1]*s1+c[2]*s2, dr=1+c[3]*c1+c[4]*c2, di=c[3]*s1+c[4]*s2;
+  return 10*Math.log10(Math.max((nr*nr+ni*ni)/(dr*dr+di*di), 1e-24));
+}
+function curve(filters, freqs, only){
+  const cs = filters.filter((f,i)=> (only===undefined? f.on!==false : i===only)).map(coeffs);
+  return freqs.map(fr => cs.reduce((s,c)=> s+magDb(c,fr), 0));
+}
+const NPTS = 360;
+const FREQS = Array.from({length:NPTS}, (_,i)=> FMIN*Math.pow(FMAX/FMIN, i/(NPTS-1)));
+
+// ---------------------------------------------------------------- helpers
+const clone = o => JSON.parse(JSON.stringify(o));
+const sig = (fs, pre) => JSON.stringify([fs.filter(f=>f.on!==false).map(f=>[f.type,+(+f.freq).toFixed(1),GAIN.has(f.type)?+(+f.gain).toFixed(2):0,+(+f.q).toFixed(3)]), pre==null?null:+pre]);
+const fmtF = f => f>=1000 ? (f/1000).toFixed(f>=10000?1:2).replace(/\.?0+$/,"")+" kHz" : Math.round(f)+" Hz";
+const fmtDb = g => (g>0?"+":g<0?"−":"")+Math.abs(g).toFixed(1)+" dB";
+const esc = s => String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function isDirty(){ const a=S.state?.active; return !!a && sig(S.filters,S.preamp)!==sig(a.filters,a.preamp); }
+let toastT;
+function toast(msg, err){ const t=$("toast"); t.textContent=msg; t.className="toast on"+(err?" err":""); clearTimeout(toastT); toastT=setTimeout(()=>t.className="toast",err?4200:1800); }
+async function api(method, path, body){
+  const r = await fetch(path, {method, headers: body?{"Content-Type":"application/json"}:{}, body: body?JSON.stringify(body):undefined, cache:"no-store"});
+  let j = null; try{ j = await r.json(); }catch(e){}
+  if(!r.ok) throw new Error((j&&j.error) || ("HTTP "+r.status));
+  return j;
+}
+
+// ---------------------------------------------------------------- graph
+const cv = $("graph"), ctx = cv.getContext("2d");
+let G = {w:0,h:0,l:38,r:10,t:10,b:22};
+function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function resize(){ const dpr=window.devicePixelRatio||1, r=cv.getBoundingClientRect(); cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr); ctx.setTransform(dpr,0,0,dpr,0,0); G.w=r.width; G.h=r.height; draw(); }
+const X = f => G.l + (Math.log10(f)-Math.log10(FMIN))/(Math.log10(FMAX)-Math.log10(FMIN))*(G.w-G.l-G.r);
+const FX = x => Math.pow(10, Math.log10(FMIN)+(x-G.l)/(G.w-G.l-G.r)*(Math.log10(FMAX)-Math.log10(FMIN)));
+const Y = d => G.t + (S.yr[1]-d)/(S.yr[1]-S.yr[0])*(G.h-G.t-G.b);
+const DY = y => S.yr[1] - (y-G.t)/(G.h-G.t-G.b)*(S.yr[1]-S.yr[0]);
+function roomAt(freqs){
+  const R=S.room; if(!R) return null;
+  const lf=R.freq.map(Math.log10);
+  return freqs.map(f=>{ const x=Math.log10(f); if(x<lf[0]||x>lf[lf.length-1]) return NaN;
+    let i=1; while(lf[i]<x) i++; const t=(x-lf[i-1])/(lf[i]-lf[i-1]); return R.db[i-1]+t*(R.db[i]-R.db[i-1]); });
+}
+function handlePos(f, i, eq){
+  const g = GAIN.has(f.type) ? f.gain : (f.type==="NO" ? Math.max(S.yr[0]+1.5, Math.min(0, eqAt(f.freq))) : 0);
+  return {x:X(Math.min(FMAX,Math.max(FMIN,f.freq))), y:Y(Math.max(S.yr[0],Math.min(S.yr[1],g)))};
+}
+function eqAt(fr){ return curve(S.filters,[fr])[0]; }
+function computeRange(eq, room, result){
+  if(S.drag && S.yr) return;
+  // The bottom follows the EQ only: the room curve's roll-off below 50 Hz may leave the view.
+  let lo=0, hi=0;
+  const top = arr => arr && arr.forEach(v=>{ if(isFinite(v)) hi=Math.max(hi,v); });
+  eq.forEach((v,i)=>{ if(FREQS[i]>=30 && isFinite(v)){ lo=Math.min(lo,v); hi=Math.max(hi,v);} });
+  if(S.show.room) top(room);
+  if(S.show.result) top(result);
+  S.filters.forEach(f=>{ if(GAIN.has(f.type)){ lo=Math.min(lo,f.gain); hi=Math.max(hi,f.gain);} });
+  lo = Math.max(-30, Math.min(-12, Math.floor((lo-3)/6)*6));
+  hi = Math.min(30, Math.max(6, Math.ceil((hi+2)/6)*6));
+  S.yr=[lo,hi];
+}
+function line(vals, color, width, dash){
+  ctx.beginPath(); let pen=false;
+  vals.forEach((v,i)=>{ if(!isFinite(v)){pen=false;return;} const x=X(FREQS[i]), y=Y(Math.max(S.yr[0]-6,Math.min(S.yr[1]+6,v))); pen? ctx.lineTo(x,y):ctx.moveTo(x,y); pen=true; });
+  ctx.strokeStyle=color; ctx.lineWidth=width; ctx.setLineDash(dash||[]); ctx.stroke(); ctx.setLineDash([]);
+}
+function draw(){
+  if(!G.w) return;
+  const eq = curve(S.filters, FREQS);
+  const room = roomAt(FREQS);
+  const result = room ? room.map((v,i)=> v+eq[i]) : null;
+  computeRange(eq, room, result);
+  ctx.clearRect(0,0,G.w,G.h);
+  ctx.save(); ctx.beginPath(); ctx.rect(G.l,G.t,G.w-G.l-G.r,G.h-G.t-G.b); ctx.clip();
+  // grid
+  ctx.lineWidth=1;
+  for(const dec of [10,100,1000,10000]) for(let k=1;k<10;k++){ const f=dec*k; if(f<FMIN||f>FMAX) continue;
+    ctx.strokeStyle = (k===1)? css("--grid2"):css("--grid"); ctx.beginPath(); ctx.moveTo(X(f)+.5,G.t); ctx.lineTo(X(f)+.5,G.h-G.b); ctx.stroke(); }
+  const step = (S.yr[1]-S.yr[0])>36? 6:3;
+  for(let d=S.yr[0]; d<=S.yr[1]; d+=step){ ctx.strokeStyle = d===0? css("--grid2"):css("--grid"); ctx.lineWidth = d===0?1.5:1;
+    ctx.beginPath(); ctx.moveTo(G.l,Y(d)+.5); ctx.lineTo(G.w-G.r,Y(d)+.5); ctx.stroke(); }
+  // bands of interest
+  if(S.show.target && S.room?.target){ const T=S.room.target; const lt=T.freq.map(Math.log10);
+    const tv=FREQS.map(f=>{const x=Math.log10(f); if(x<lt[0]||x>lt[lt.length-1]) return NaN; let i=1; while(lt[i]<x) i++; const t=(x-lt[i-1])/(lt[i]-lt[i-1]); return T.db[i-1]+t*(T.db[i]-T.db[i-1]);});
+    line(tv, css("--target"), 2, [3,4]); }
+  if(S.show.room && room) line(room, css("--room"), 1.5);
+  if(S.show.result && result) line(result, css("--result"), 2);
+  if(S.show.eq){
+    if(S.sel>=0 && S.filters[S.sel]){ line(curve(S.filters,FREQS,S.sel), css("--accent"), 1, [4,3]); }
+    // fill under EQ curve
+    ctx.beginPath(); eq.forEach((v,i)=>{ const x=X(FREQS[i]), y=Y(Math.max(S.yr[0],Math.min(S.yr[1],v))); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.lineTo(X(FMAX),Y(0)); ctx.lineTo(X(FMIN),Y(0)); ctx.closePath(); ctx.fillStyle=css("--accent-weak"); ctx.fill();
+    line(eq, css("--accent"), 2.6);
+  }
+  ctx.restore();
+  // axes labels
+  ctx.fillStyle=css("--muted"); ctx.font="11px -apple-system,system-ui,sans-serif"; ctx.textAlign="center"; ctx.textBaseline="top";
+  for(const f of [20,50,100,200,500,1000,2000,5000,10000,20000]){ const x=Math.min(G.w-G.r-12,Math.max(G.l+10,X(f))); ctx.fillText(f>=1000? (f/1000)+"k":f, x, G.h-G.b+5); }
+  ctx.textAlign="right"; ctx.textBaseline="middle";
+  for(let d=S.yr[0]; d<=S.yr[1]; d+=6) ctx.fillText((d>0?"+":"")+d, G.l-6, Y(d));
+  // handles
+  if(S.show.eq) S.filters.forEach((f,i)=>{
+    const p=handlePos(f,i), sel=i===S.sel, on=f.on!==false, r=sel?11:9;
+    ctx.beginPath(); ctx.arc(p.x,p.y,r,0,Math.PI*2);
+    ctx.fillStyle = on? css("--accent") : css("--card"); ctx.fill();
+    ctx.lineWidth = sel?3:1.5; ctx.strokeStyle = sel? css("--fg") : css("--accent"); ctx.stroke();
+    ctx.fillStyle = on? "#fff" : css("--accent"); ctx.font="bold 11px -apple-system,system-ui,sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.fillText(String(i+1), p.x, p.y+.5);
+  });
+  // drag readout
+  if(S.drag && S.filters[S.drag.i]){
+    const f=S.filters[S.drag.i], p=handlePos(f,S.drag.i);
+    const txt = f.type+" "+fmtF(f.freq)+(GAIN.has(f.type)?" · "+fmtDb(f.gain):"")+" · Q "+(+f.q).toFixed(2);
+    ctx.font="12px -apple-system,system-ui,sans-serif"; const tw=ctx.measureText(txt).width+14;
+    let bx=Math.min(G.w-G.r-tw, Math.max(G.l, p.x-tw/2)), by = p.y-40<G.t? p.y+18 : p.y-40;
+    ctx.fillStyle=css("--fg"); ctx.globalAlpha=.9; ctx.beginPath(); ctx.roundRect? ctx.roundRect(bx,by,tw,22,6):ctx.rect(bx,by,tw,22); ctx.fill(); ctx.globalAlpha=1;
+    ctx.fillStyle=css("--bg"); ctx.textAlign="left"; ctx.textBaseline="middle"; ctx.fillText(txt,bx+7,by+11);
+  }
+}
+function hit(x,y){
+  let best=-1, bd=26;
+  S.filters.forEach((f,i)=>{ const p=handlePos(f,i); const d=Math.hypot(p.x-x,p.y-y); if(d<bd){bd=d;best=i;} });
+  return best;
+}
+function evPos(e){ const r=cv.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; }
+cv.addEventListener("pointerdown", e=>{
+  const p=evPos(e); const i=hit(p.x,p.y);
+  if(i>=0){ S.drag={i, id:e.pointerId, moved:false}; select(i); cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+  S.down={x:p.x,y:p.y,t:Date.now()};
+});
+cv.addEventListener("pointermove", e=>{
+  if(!S.drag || e.pointerId!==S.drag.id) return;
+  const p=evPos(e), f=S.filters[S.drag.i];
+  f.freq = +Math.max(FMIN, Math.min(FMAX, FX(p.x))).toPrecision(3);
+  if(GAIN.has(f.type)) f.gain = Math.round(Math.max(-30, Math.min(20, DY(p.y)))*10)/10;
+  S.drag.moved=true; draw(); fillEditor(); renderFilters();
+});
+function endDrag(e){
+  if(S.drag){ const moved=S.drag.moved; S.drag=null; draw(); if(moved) changed(); return; }
+  if(!S.down) return;
+  const p=evPos(e), now=Date.now();
+  if(Math.hypot(p.x-S.down.x,p.y-S.down.y)<8){
+    if(S.lastTap && now-S.lastTap.t<380 && Math.hypot(p.x-S.lastTap.x,p.y-S.lastTap.y)<30){
+      addFilter(+FX(p.x).toPrecision(3), Math.round(Math.max(-15,Math.min(12,DY(p.y)))*2)/2); S.lastTap=null;
+    } else { S.lastTap={x:p.x,y:p.y,t:now}; select(-1); }
+  }
+  S.down=null;
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", ()=>{ S.drag=null; S.down=null; draw(); });
+cv.addEventListener("wheel", e=>{
+  if(S.sel<0) return; e.preventDefault();
+  const f=S.filters[S.sel]; f.q = Math.max(0.1, Math.min(30, +(f.q*Math.pow(1.08, e.deltaY<0?1:-1)).toFixed(2)));
+  draw(); fillEditor(); renderFilters(); changedSoon();
+}, {passive:false});
+
+// ---------------------------------------------------------------- legend
+const LEG = [["eq","EQ","--accent"],["room","Oda","--room"],["result","Oda + EQ","--result"],["target","Hedef","--target"]];
+function renderLegend(){
+  $("legend").innerHTML = LEG.map(([k,n,c])=> (k!=="eq" && !S.room)? "" :
+    `<span class="chip ${S.show[k]?"":"off"}" data-k="${k}"><i style="background:${css(c)}"></i>${n}</span>`).join("")
+    + (S.room? `<span class="hint">${esc(S.room.label)}</span>`:"");
+  $("legend").querySelectorAll(".chip").forEach(el=> el.onclick=()=>{ S.show[el.dataset.k]=!S.show[el.dataset.k]; S.yr=null; renderLegend(); draw(); });
+}
+
+// ---------------------------------------------------------------- filters + editor
+function select(i){ S.sel=i; $("editor").hidden = i<0; fillEditor(); renderFilters(); draw(); }
+const qToR = q => Math.round((Math.log(q)-Math.log(0.3))/(Math.log(12)-Math.log(0.3))*1000);
+const rToQ = r => +Math.exp(Math.log(0.3)+r/1000*(Math.log(12)-Math.log(0.3))).toFixed(2);
+function fillEditor(){
+  const f=S.filters[S.sel]; if(!f) return;
+  $("edtitle").textContent = "Filtre "+(S.sel+1);
+  $("ftype").value=f.type; $("ffreq").value=+(+f.freq).toFixed(1); $("fgain").value=GAIN.has(f.type)? +(+f.gain).toFixed(2):"";
+  $("fgain").disabled=!GAIN.has(f.type); $("fq").value=+(+f.q).toFixed(2); $("fqr").value=qToR(f.q); $("fon").checked=f.on!==false;
+}
+function renderFilters(){
+  const el=$("flist");
+  if(!S.filters.length){ el.innerHTML='<div class="empty">Filtre yok: EQ açıkken ses düz çalar.</div>'; return; }
+  el.innerHTML = S.filters.map((f,i)=>`<div class="fi ${i===S.sel?"sel":""} ${f.on===false?"dis":""}" data-i="${i}">
+    <span class="n">${i+1}</span><span class="t">${f.type}</span>
+    <span class="v"><span>${fmtF(f.freq)}</span>${GAIN.has(f.type)?`<span>${fmtDb(+f.gain)}</span>`:""}<span>Q ${(+f.q).toFixed(2)}</span></span>
+    <input type="checkbox" ${f.on!==false?"checked":""} data-on="${i}" title="Açık/kapalı"></div>`).join("");
+  el.querySelectorAll(".fi").forEach(r=> r.onclick=e=>{ if(e.target.dataset.on!==undefined) return; select(+r.dataset.i); });
+  el.querySelectorAll("input[data-on]").forEach(c=> c.onchange=()=>{ S.filters[+c.dataset.on].on=c.checked; changed(); });
+}
+function addFilter(freq, gain){
+  S.filters.push({type:"PK", freq:freq||1000, gain:gain??-3, q:2, on:true});
+  select(S.filters.length-1); changed();
+}
+function num(v, lo, hi){ v=parseFloat(String(v).replace(",",".")); return isFinite(v)? Math.max(lo,Math.min(hi,v)) : null; }
+$("ftype").onchange=()=>{ const f=S.filters[S.sel]; f.type=$("ftype").value; if(!GAIN.has(f.type)){ f.gain=0; if(f.type!=="NO") f.q=0.71; else f.q=10; } fillEditor(); changed(); };
+$("ffreq").onchange=()=>{ const v=num($("ffreq").value,10,24000); if(v!=null){ S.filters[S.sel].freq=v; changed(); } fillEditor(); };
+$("fgain").onchange=()=>{ const v=num($("fgain").value,-30,20); if(v!=null){ S.filters[S.sel].gain=v; changed(); } fillEditor(); };
+$("fq").onchange=()=>{ const v=num($("fq").value,0.05,100); if(v!=null){ S.filters[S.sel].q=v; changed(); } fillEditor(); };
+$("fqr").oninput=()=>{ S.filters[S.sel].q=rToQ(+$("fqr").value); $("fq").value=S.filters[S.sel].q; renderFilters(); draw(); updateBar(); };
+$("fqr").onchange=()=> changed();
+$("fon").onchange=()=>{ S.filters[S.sel].on=$("fon").checked; changed(); };
+$("fdel").onclick=()=>{ S.filters.splice(S.sel,1); select(-1); changed(); };
+$("fadd").onclick=()=> addFilter(1000,-3);
+$("preamp").onchange=()=>{ const t=$("preamp").value.trim(); S.preamp = t===""? null : num(t,-40,0); changed(); };
+
+// ---------------------------------------------------------------- apply / state
+let liveT;
+function changed(){ renderFilters(); draw(); updateBar(); renderPresets(); if(S.live && isDirty()){ clearTimeout(liveT); liveT=setTimeout(apply, 450); } }
+let soonT; function changedSoon(){ clearTimeout(soonT); soonT=setTimeout(changed, 350); updateBar(); }
+async function apply(){
+  if(S.busy){ S.queued=true; return; }
+  if(!isDirty()) return;
+  S.busy=true; updateBar();
+  try{
+    const a=S.state.active;
+    // Keep the preset link while editing it; the panel then shows "değiştirildi".
+    const st = await api("POST","api/apply",{filters:S.filters, preamp:S.preamp, preset_id:a.preset_id});
+    setState(st, true); if(!S.live) toast("Uygulandı");
+  }catch(e){ toast("Uygulanamadı: "+e.message, true); }
+  S.busy=false; updateBar();
+  if(S.queued){ S.queued=false; if(isDirty()) apply(); }
+}
+function setState(st, keepEditor){
+  const prevDirty = S.state && isDirty();
+  S.state=st;
+  if(!keepEditor && !prevDirty){ S.filters=clone(st.active.filters); S.preamp=st.active.preamp; if(S.sel>=S.filters.length) S.sel=-1; }
+  if(keepEditor && !isDirty()){ /* applied exactly what is in the editor */ }
+  $("eqsw").checked=st.eq_on; $("eqtxt").textContent = st.eq_on? "EQ açık":"EQ kapalı";
+  $("preamp").value = S.preamp==null? "" : S.preamp;
+  $("preamp").placeholder = st.base_preamp==null? "otomatik" : String(st.base_preamp);
+  const eff=st.effective||{};
+  $("prenote").textContent = `Çalan preamp: ${eff.preamp_db!=null? fmtDb(eff.preamp_db):"—"}. Boş bırakırsan uygulama ayarındaki değer (${st.base_preamp==null?"otomatik":fmtDb(st.base_preamp)}) kullanılır; boost varsa klip olmaması için otomatik düşürülür.`;
+  renderStatus(); renderFilters(); renderPresets(); fillEditor(); updateBar(); draw();
+}
+function renderStatus(){
+  const st=S.state, a=st.active;
+  const name = a.preset_name ? esc(a.preset_name) : "Kaydedilmemiş ayar";
+  $("status").innerHTML = `Çalan: <b>${name}</b>` +
+    (a.modified? ' <span class="badge warn">değiştirildi, kaydedilmedi</span>':"") +
+    (st.eq_on? ' <span class="badge ok">EQ açık</span>':' <span class="badge">EQ kapalı · düz</span>');
+}
+function updateBar(){
+  const d=isDirty();
+  $("apply").disabled = !d || S.busy; $("revert").disabled = !d || S.busy;
+  $("apply").textContent = S.busy? "Uygulanıyor…" : "Uygula";
+  $("barmsg").textContent = S.busy? "Yeni filtreler yazılıyor…" : d? "Değişiklikler henüz çalmıyor." : (S.state? "Ekrandaki ayar çalıyor.":"");
+}
+$("apply").onclick=apply;
+$("revert").onclick=()=>{ S.filters=clone(S.state.active.filters); S.preamp=S.state.active.preamp; select(-1); changed(); setState(S.state,true); };
+$("live").onchange=()=>{ S.live=$("live").checked; if(S.live && isDirty()) apply(); };
+$("eqsw").onchange=async()=>{
+  const on=$("eqsw").checked;
+  try{ setState(await api("POST","api/eq",{on}), true); toast(on?"EQ açık":"EQ kapalı (düz, aynı seviye)"); }
+  catch(e){ $("eqsw").checked=!on; toast("Değiştirilemedi: "+e.message, true); }
+};
+
+// ---------------------------------------------------------------- presets
+function mini(canvas, filters){
+  const dpr=window.devicePixelRatio||1, w=84, h=38; canvas.width=w*dpr; canvas.height=h*dpr;
+  const c=canvas.getContext("2d"); c.setTransform(dpr,0,0,dpr,0,0);
+  const fr=Array.from({length:70},(_,i)=>20*Math.pow(1000,i/69)); const v=curve(filters,fr);
+  const lo=-15, hi=9, y=d=>2+(hi-Math.max(lo,Math.min(hi,d)))/(hi-lo)*(h-4), x=i=>2+i/69*(w-4);
+  c.strokeStyle=css("--grid2"); c.beginPath(); c.moveTo(0,y(0)); c.lineTo(w,y(0)); c.stroke();
+  c.strokeStyle=css("--accent"); c.lineWidth=1.8; c.beginPath(); v.forEach((d,i)=> i?c.lineTo(x(i),y(d)):c.moveTo(x(i),y(d))); c.stroke();
+}
+function renderPresets(){
+  const st=S.state; if(!st) return;
+  const a=st.active, el=$("plist");
+  const cur = st.presets.find(p=>p.id===a.preset_id);
+  const ov=$("pover");
+  if(cur && (a.modified || isDirty())){ ov.hidden=false; ov.textContent=`“${cur.name}” üzerine yaz`; } else ov.hidden=true;
+  if(!st.presets.length){ el.innerHTML='<div class="empty">Henüz preset yok.</div>'; return; }
+  el.innerHTML = st.presets.map(p=>{
+    const act=p.id===a.preset_id, open=S.openPreset===p.id, ren=S.renaming===p.id;
+    return `<div><div class="pi ${act?"act":""}" data-id="${p.id}">
+      <canvas data-c="${p.id}"></canvas>
+      <div class="m">${ren? `<div class="row"><input id="ren_${p.id}" value="${esc(p.name)}" style="flex:1"><button class="small" data-act="rensave">Tamam</button></div>`
+        : `<div class="nm">${esc(p.name)}</div>`}
+        <div class="sub">${esc(p.date||"")}${p.note? " · "+esc(p.note):""}</div></div>
+      ${act? `<span class="badge ${a.modified?"warn":"ok"}">${a.modified?"değişti":"çalıyor"}</span>` : `<button class="small primary" data-act="play">Çal</button>`}
+    </div>
+    ${open? `<div class="pacts">
+      ${act&&!a.modified? "" : `<button class="small" data-act="play">Çal</button>`}
+      <button class="small" data-act="load">Editöre yükle</button>
+      <button class="small" data-act="rename">Adını değiştir</button>
+      <button class="small" data-act="up">↑</button><button class="small" data-act="down">↓</button>
+      <button class="small danger" data-act="del">${S.confirmDel===p.id? "Eminim, sil":"Sil"}</button></div>`:""}</div>`;
+  }).join("");
+  el.querySelectorAll("canvas[data-c]").forEach(c=> mini(c, st.presets.find(p=>p.id===c.dataset.c).filters));
+  el.querySelectorAll(".pi").forEach(row=>{
+    row.onclick=e=>{
+      const act=e.target.dataset.act; const id=row.dataset.id;
+      if(e.target.tagName==="INPUT") return;
+      if(act){ e.stopPropagation(); return presetAction(id, act); }
+      S.openPreset = S.openPreset===id? null : id; S.confirmDel=null; renderPresets();
+    };
+  });
+  el.querySelectorAll(".pacts button").forEach(b=> b.onclick=e=>{ e.stopPropagation(); presetAction(b.closest("div").previousElementSibling.dataset.id, b.dataset.act); });
+}
+async function presetAction(id, act){
+  const p=S.state.presets.find(x=>x.id===id); if(!p) return;
+  try{
+    if(act==="play"){
+      if(isDirty() && !S.live){ /* leaving unsaved edits: they stay in the editor history only */ }
+      const st=await api("POST",`api/presets/${id}/activate`); S.filters=clone(st.active.filters); S.preamp=st.active.preamp; S.sel=-1; $("editor").hidden=true;
+      setState(st,true); toast("Çalıyor: "+p.name);
+    } else if(act==="load"){
+      S.filters=clone(p.filters); S.preamp=p.preamp??null; select(-1); changed(); toast("Editöre yüklendi; çalması için Uygula");
+    } else if(act==="rename"){ S.renaming=id; renderPresets(); const inp=$("ren_"+id); inp&&inp.focus(); return;
+    } else if(act==="rensave"){
+      const v=$("ren_"+id).value.trim(); if(!v) return; S.renaming=null;
+      const r=await api("PUT",`api/presets/${id}`,{name:v}); setState(r.state,true);
+    } else if(act==="up"||act==="down"){ setState(await api("POST",`api/presets/${id}/${act}`),true);
+    } else if(act==="del"){
+      if(S.confirmDel!==id){ S.confirmDel=id; renderPresets(); return; }
+      S.confirmDel=null; S.openPreset=null; setState(await api("DELETE",`api/presets/${id}`),true); toast("Silindi");
+    }
+  }catch(e){ toast(e.message, true); }
+}
+$("psave").onclick=async()=>{
+  const name=$("pname").value.trim() || ("Preset "+new Date().toLocaleString("tr-TR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}));
+  try{ const r=await api("POST","api/presets",{name, filters:S.filters, preamp:S.preamp, note:""});
+    $("pname").value=""; setState(r.state,true); toast("Kaydedildi: "+r.preset.name + (isDirty()? " (henüz çalmıyor)":"")); }
+  catch(e){ toast(e.message,true); }
+};
+$("pover").onclick=async()=>{
+  const id=S.state.active.preset_id; if(!id) return;
+  try{ const r=await api("PUT",`api/presets/${id}`,{filters:S.filters, preamp:S.preamp, make_active:!isDirty()});
+    setState(r.state,true); toast("Güncellendi: "+r.preset.name); }
+  catch(e){ toast(e.message,true); }
+};
+
+// ---------------------------------------------------------------- boot + polling
+async function refresh(){ try{ const st=await api("GET","api/state"); if(!S.state || st.rev!==S.state.rev) setState(st,false); }catch(e){} }
+async function boot(){
+  try{ S.room = await api("GET","api/room"); }catch(e){ S.room=null; S.show.room=S.show.result=false; }
+  renderLegend();
+  try{ setState(await api("GET","api/state"), false); }catch(e){ $("status").textContent="Uygulamaya ulaşılamadı: "+e.message; }
+  resize();
+  setInterval(()=>{ if(document.visibilityState==="visible" && !S.drag && !S.busy) refresh(); }, 4000);
+}
+window.addEventListener("resize", resize);
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", ()=>{ renderLegend(); draw(); renderPresets(); });
+boot();
+</script>
+</body>
+</html>

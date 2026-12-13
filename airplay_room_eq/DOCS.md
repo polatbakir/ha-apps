@@ -12,19 +12,38 @@ parametric EQ, then plays through the output chosen in this app's **Audio** pane
 3. Keep the speakers' own volume and bass knobs fixed once the EQ is set: the EQ
    assumes the level the measurement was made at.
 
-## EQ
+## EQ panel
 
-Paste filters into **EQ filters**, one per line, and restart the app. Lines exported
-from REW ("Export filter settings as text") or Equalizer APO work unchanged.
+Open **Z337 EQ** in the Home Assistant sidebar (or the app's **Open web UI**). It shows:
+
+- the EQ curve, with a numbered point per filter: drag a point to change its frequency
+  and gain, double-tap an empty spot to add a filter, and set Q with the slider (or the
+  mouse wheel);
+- the room measurement and the room with the EQ applied, to see what the EQ corrects;
+- every saved preset, including the earlier EQ versions. **Çal** plays a preset at once.
+
+Edits play when you press **Uygula** (apply), or after every change with **Canlı** (live)
+on. Nothing restarts: the app writes new impulse responses and Shairport Sync switches
+to them, at the same level. Save the playing filters as a new preset, or over the preset
+they came from.
+
+The panel's choice survives restarts. If you change **EQ filters** in the Configuration
+tab, those filters win at the next start and are added as a preset.
+
+The sensor `sensor.z337_eq_preset` shows the playing preset and its filters.
+
+## EQ filters option
+
+Filters can also be pasted into **EQ filters**, one per line; restart the app after.
+Lines exported from REW ("Export filter settings as text") or Equalizer APO work unchanged.
 Supported types: PK (peaking), LS/LSC and HS/HSC (shelves), HP/LP (high and low pass),
 NO (notch). The filters become a minimum-phase FIR filter that Shairport Sync
 convolves in real time, at 44.1 kHz and 48 kHz.
 
-The log shows the net response at standard frequencies after every start. Turn
-**EQ on** off to compare against flat sound.
+The log shows the net response at standard frequencies after every start.
 
-The preamp is automatic: the whole signal is lowered by the largest boost, so the EQ
-can't clip. Turn the speakers up to make up the level.
+The preamp is the **Preamp** option (or a preset's own preamp), lowered further when the
+filters boost, so the EQ can't clip.
 
 ## Switching the EQ from Home Assistant
 
@@ -32,7 +51,9 @@ The EQ can be switched on and off live, without restarting the app. Call the
 `hassio.app_stdin` action with this app and `input: eq_on`, `eq_off` or `eq_toggle`,
 for example from an automation driven by an `input_boolean`. Off plays flat at the same
 level, so the volume doesn't jump. The choice survives restarts until you change the
-**EQ on** option.
+**EQ on** option. The panel's switch keeps `input_boolean.z337_eq` in step.
+
+`input: "preset:4 · Punchy"` plays a saved preset by name.
 
 ## Volume
 
