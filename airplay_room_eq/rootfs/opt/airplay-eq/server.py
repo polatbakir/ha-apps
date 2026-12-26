@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import eqgen  # noqa: E402
 import lights  # noqa: E402
+import nowplaying  # noqa: E402
 import presets  # noqa: E402
 
 DATA_DIR = os.environ.get("EQ_DATA_DIR", "/data")
@@ -154,7 +155,8 @@ def lights_changed():
     REV["n"] += 1
 
 
-SHOW = lights.Show(os.path.join(DATA_DIR, "lights.json"), log, lights_changed, TOKEN)
+SONG = nowplaying.NowPlaying(log, lights_changed)
+SHOW = lights.Show(os.path.join(DATA_DIR, "lights.json"), log, lights_changed, TOKEN, SONG)
 
 
 def sync_lights():
@@ -354,6 +356,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, fh.read(), "text/html; charset=utf-8")
             if method == "GET" and path == "/api/state":
                 return self._send(200, snapshot())
+            if method == "GET" and path == "/api/lights/live":
+                return self._send(200, SHOW.live)
             if method == "GET" and path == "/api/room":
                 with open(ROOM, "rb") as fh:
                     return self._send(200, fh.read())
@@ -431,6 +435,27 @@ def unescape(text):
     return text.strip()
 
 
+def lights_json(buf):
+    """{"lights": {...}} sets anything the panel's lights card can, e.g. from a scene or a script.
+    Returns the rest of the buffer."""
+    start = buf.find('{"lights"')
+    if start < 0:
+        return buf
+    try:
+        body, size = json.JSONDecoder().raw_decode(buf[start:])
+    except ValueError:
+        return buf                                  # not complete yet
+    try:
+        body = body["lights"]
+        SHOW.configure({k: v for k, v in body.items() if k != "on"})
+        if "on" in body:
+            SHOW.switch(bool(body["on"]))
+        log("Music lights settings changed from Home Assistant")
+    except Exception as exc:  # noqa: BLE001
+        log(f"Command failed: {exc}")
+    return buf[:start] + buf[start + size:]
+
+
 def stdin_loop():
     buf = ""
     while True:
@@ -440,7 +465,7 @@ def stdin_loop():
             return
         if not chunk:
             return
-        buf += chunk.decode(errors="ignore")
+        buf = lights_json(buf + chunk.decode(errors="ignore"))
         last = 0
         for m in COMMAND.finditer(buf):
             last = m.end()
@@ -459,7 +484,7 @@ def stdin_loop():
                     apply_preset(unescape(m.group(3)))
             except Exception as exc:  # noqa: BLE001
                 log(f"Command failed: {exc}")
-        buf = buf[last:][-512:]
+        buf = buf[last:][-4096:]
 
 
 def serve():
@@ -485,6 +510,7 @@ def main():
         publish()
     threading.Thread(target=late_publish, daemon=True).start()
     threading.Thread(target=sync_lights, daemon=True).start()
+    SONG.start()
     SHOW.recover()
     serve()
 

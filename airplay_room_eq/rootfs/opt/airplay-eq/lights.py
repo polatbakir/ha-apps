@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Music lights: pulse WiZ bulbs on the beat of whatever this app is playing.
+"""Music lights: WiZ bulbs follow the music this app plays. engine.py decides what they do.
 
-- Sound: PulseAudio's monitor of the output, low-passed to the kick range. It is only
-  recorded while the mode is on. No microphone.
+- Sound: PulseAudio's monitor of the output, only recorded while the mode is on. No microphone.
 - Bulbs: WiZ local UDP API (port 38899). Only bulbs picked in the panel are touched, and
   only while they are switched on. Their previous look comes back when the music stops.
-- Safety: at most one flash per MIN_BEAT_GAP, which keeps it under 3 flashes a second.
 
 The mode is always off when the app starts.
 """
-import array
+import collections
 import json
-import math
 import os
 import re
 import socket
@@ -21,59 +18,19 @@ import time
 import urllib.request
 
 WIZ_PORT = int(os.environ.get("WIZ_PORT", "38899"))
-RATE = 4000                 # Hz, mono; plenty for the kick range
-FRAME = 80                  # samples = 20 ms
-MIN_BEAT_GAP = 0.36         # s between flashes: under 3 a second
-SEND_GAP = 0.10             # s between fade steps, per bulb
-SILENCE_RMS = 0.0006        # about -64 dBFS
-SILENCE_S = 3.0
-DEFAULTS = {"depth": 60, "peak": 100, "sensitivity": 50, "delay_ms": 0, "bulbs": []}
+SEND_GAP = 0.12             # s between fade steps, per bulb
+RESTORE_S = 6.0             # silence before the bulbs get their own look back (gaps between songs are shorter)
+MODES = ("auto", "club", "flow", "pulse")
+PALETTES = ("cover", "neon", "sunset", "ocean", "forest", "fire", "rainbow")
+ROLES = ("auto", "beat", "melody", "all")
+DEFAULTS = {"depth": 60, "peak": 100, "sensitivity": 50, "delay_ms": 0, "bulbs": [],
+            "mode": "auto", "palette": "cover", "names": {}, "roles": {}, "delays": {}}
 LIMITS = {"depth": (10, 90), "peak": (20, 100), "sensitivity": (0, 100), "delay_ms": (0, 500)}
 MAC = re.compile(r"[0-9a-f]{12}")
 
 
 class LightError(ValueError):
     pass
-
-
-class BeatDetector:
-    """Finds kicks in 20 ms frames of low-rate mono audio. Works at any volume."""
-
-    def __init__(self):
-        self.lp1 = self.lp2 = self.hp = 0.0
-        self.a_lp = 1 - math.exp(-2 * math.pi * 130 / RATE)
-        self.a_hp = 1 - math.exp(-2 * math.pi * 30 / RATE)
-        self.hist = []
-        self.last = -10.0
-
-    def feed(self, samples, now, sensitivity=50):
-        """Returns (rms, strength); strength is 0 when there is no beat, else 0.5 to 1."""
-        lp1, lp2, hp, al, ah = self.lp1, self.lp2, self.hp, self.a_lp, self.a_hp
-        total = bass = 0.0
-        for s in samples:
-            x = s / 32768.0
-            total += x * x
-            lp1 += al * (x - lp1)
-            lp2 += al * (lp1 - lp2)
-            hp += ah * (lp2 - hp)
-            y = lp2 - hp
-            bass += y * y
-        self.lp1, self.lp2, self.hp = lp1, lp2, hp
-        n = max(1, len(samples))
-        rms, e = math.sqrt(total / n), math.sqrt(bass / n)
-        h = self.hist
-        strength = 0.0
-        if len(h) >= 10 and rms > SILENCE_RMS:
-            mean = sum(h) / len(h)
-            before = min(h[-4:])                       # level just before this frame
-            need = 1.9 - 0.8 * sensitivity / 100       # x the average of the last 1.2 s
-            if e > mean * need and e > before * 1.35 and e > 0.0004 and now - self.last >= MIN_BEAT_GAP:
-                self.last = now
-                strength = min(1.0, 0.5 + 0.5 * (e / (mean + 1e-9) - need) / 1.5)
-        h.append(e)
-        if len(h) > 60:
-            del h[0]
-        return rms, strength
 
 
 # ---------------------------------------------------------------- WiZ
@@ -98,7 +55,7 @@ def _ask(ip, message, timeout=0.5, tries=2):
 
 def _broadcasts():
     if os.environ.get("WIZ_BROADCAST"):
-        return [os.environ["WIZ_BROADCAST"]]
+        return os.environ["WIZ_BROADCAST"].split(",")
     try:
         route = subprocess.run(["ip", "-4", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout
         dev = re.search(r"\bdev (\S+)", route).group(1)
@@ -156,8 +113,12 @@ def restore_params(pilot):
 # ---------------------------------------------------------------- the show
 
 class Show:
-    def __init__(self, path, log, on_change, token=""):
+    def __init__(self, path, log, on_change, token="", song=None):
         self.path, self.log, self.on_change, self.token = path, log, on_change, token
+        self.song = song
+        self.live = {}
+        self.joining = False
+        self.bulbs = []
         self.lock = threading.RLock()
         self.on = False
         self.stop = threading.Event()
@@ -186,18 +147,42 @@ class Show:
             if macs is None or not all(MAC.fullmatch(m) for m in macs):
                 raise LightError("invalid bulb list")
             out["bulbs"] = sorted(set(macs))[:16]
+        for key, allowed in (("mode", MODES), ("palette", PALETTES)):
+            if key in body:
+                if body[key] not in allowed:
+                    raise LightError(f"{key} must be one of: {', '.join(allowed)}")
+                out[key] = body[key]
+        for key in ("names", "roles"):
+            if key in body:
+                if not isinstance(body[key], dict):
+                    raise LightError(f"invalid {key}")
+                out[key] = {str(m).lower(): str(v).strip()[:30] for m, v in body[key].items()
+                            if MAC.fullmatch(str(m).lower()) and str(v).strip()}
+        if "delays" in body:                          # ms, on top of delay_ms, for bulbs that react faster
+            try:
+                out["delays"] = {str(m).lower(): max(0, min(300, int(v))) for m, v in body["delays"].items()
+                                 if MAC.fullmatch(str(m).lower())}
+            except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+                raise LightError("invalid delays") from exc
+        if not all(v in ROLES for v in out.get("roles", {}).values()):
+            raise LightError(f"role must be one of: {', '.join(ROLES)}")
         return out
 
     def snapshot(self):
         with self.lock:
             macs = sorted(set(self.known) | set(self.cfg["bulbs"]))
             return {"on": self.on, "status": self.status, **self.cfg,
+                    "song": self.song.info if self.song else None,
+                    "cover": [[round(c * 255) for c in col] for col in (self.song and self.song.palette) or []],
                     "found": [{"mac": m, "ip": self.known.get(m, {}).get("ip")} for m in macs]}
 
     def configure(self, body):
         new = self._clean(body)
         with self.lock:
             restart = self.on and "bulbs" in new and new["bulbs"] != self.cfg["bulbs"]
+            for key in ("names", "roles", "delays"):   # sent one bulb at a time
+                if key in new:
+                    new[key] = {**self.cfg[key], **new[key]}
             self.cfg.update(new)
             tmp = self.path + ".tmp"
             with open(tmp, "w") as fh:
@@ -268,25 +253,60 @@ class Show:
         self.log(f"Music lights: {status}")
         self.on_change()
 
-    def _grab(self):
-        """Selected bulbs that are switched on, with the look to go back to."""
-        found = discover(1.0)
+    def _join(self, stop):
+        """Adds selected bulbs that are on, now and when one is switched on later in the song."""
         with self.lock:
-            self.known.update(found)
-            chosen = [(m, self.known[m]["ip"]) for m in self.cfg["bulbs"] if m in self.known]
-        bulbs = []
-        for mac, ip in chosen:
-            pilot = _ask(ip, {"method": "getPilot", "params": {}})
-            if pilot and pilot.get("state") and str(pilot.get("mac", mac)).lower() == mac:
-                bulbs.append({"mac": mac, "ip": ip, "back": restore_params(pilot)})
-        # Kept on disk too, so a restart in the middle of a song can still undo the dimming.
-        if bulbs:
-            try:
-                with open(self.path + ".back", "w") as fh:
-                    json.dump({"at": time.time(), "bulbs": bulbs}, fh)
-            except OSError:
-                pass
-        return bulbs
+            have = {b["mac"] for b in self.bulbs}
+            missing = [m for m in self.cfg["bulbs"] if m not in have]
+        if missing:
+            found = discover(1.0)
+            with self.lock:
+                self.known.update(found)
+            for mac in missing:
+                ip = found.get(mac, {}).get("ip")
+                pilot, took = None, []
+                for _ in range(5 if ip else 0):
+                    asked = time.monotonic()
+                    pilot = _ask(ip, {"method": "getPilot", "params": {}}) or pilot
+                    took.append(time.monotonic() - asked)
+                    if not pilot or not pilot.get("state"):
+                        break
+                if pilot and pilot.get("state"):
+                    self.log(f"Bulb {mac[-6:]} answers in {sorted(took)[len(took) // 2] * 1000:.0f} ms")
+                if pilot and pilot.get("state") and str(pilot.get("mac", mac)).lower() == mac:
+                    with self.lock:
+                        if stop.is_set() or not self.joining:
+                            break
+                        self.bulbs.append({"mac": mac, "ip": ip, "back": restore_params(pilot), "sent": None, "at": 0.0, "hit": 0.0})
+                        self.bulbs.sort(key=lambda b: b["mac"])
+                        # Kept on disk too, so a restart in the middle of a song can still undo the show.
+                        try:
+                            with open(self.path + ".back", "w") as fh:
+                                json.dump({"at": time.time(), "bulbs": [
+                                    {k: b[k] for k in ("mac", "ip", "back")} for b in self.bulbs]}, fh)
+                        except OSError:
+                            pass
+        if self.joining:
+            self._set_status(stop, "playing" if self.bulbs else "no_bulbs")
+
+    def _joiner(self, stop):
+        while not stop.is_set():
+            if self.joining:
+                self._join(stop)
+                stop.wait(8 if self.bulbs else 3)
+            else:
+                stop.wait(.1)
+
+    def _release(self, restore=True):
+        """Ends the show on the bulbs; with restore they get their previous look back."""
+        with self.lock:
+            self.joining = False
+            bulbs, self.bulbs = self.bulbs, []
+        self.live = {}
+        if bulbs and restore:
+            time.sleep(.12)
+            self._give_back(bulbs)
+        self._forget_back()
 
     def _forget_back(self):
         try:
@@ -306,19 +326,33 @@ class Show:
             pass
         self._forget_back()
 
-    def _dim(self, bulbs, level):
-        raw = json.dumps({"method": "setPilot", "params": {"dimming": level}}, separators=(",", ":")).encode()
-        for b in bulbs:
-            try:
-                self.tx.sendto(raw, (b["ip"], WIZ_PORT))
-            except OSError:
-                pass
+    def _send(self, bulb, look, now, hit):
+        """One UDP message, only when something visibly changed. look: r g b white level, 0 to 1."""
+        r, g, b, white, level = look
+        dim = max(10, round(level * 100))
+        if self.cfg["mode"] == "pulse":
+            params = {"dimming": dim}
+        else:
+            params = {"r": round(r * 255), "g": round(g * 255), "b": round(b * 255), "c": round(white * 255), "w": 0,
+                      "dimming": dim}
+        old = bulb["sent"]
+        if not hit:
+            if now - bulb["at"] < SEND_GAP:
+                return
+            if old and old.keys() == params.keys() and abs(old["dimming"] - dim) < 3 and all(
+                    abs(old[k] - params[k]) < 12 for k in params if k != "dimming"):
+                return
+        bulb["sent"], bulb["at"] = params, now
+        try:
+            self.tx.sendto(json.dumps({"method": "setPilot", "params": params}, separators=(",", ":")).encode(),
+                           (bulb["ip"], WIZ_PORT))
+        except OSError:
+            pass
 
     def _give_back(self, bulbs):
         for b in bulbs:
             if _ask(b["ip"], {"method": "setPilot", "params": b["back"]}, tries=4) is None:
                 self.log(f"Bulb {b['mac'][-6:]} did not confirm its previous look")
-        self._forget_back()
 
     @staticmethod
     def _source():
@@ -334,14 +368,15 @@ class Show:
     def _capture(self):
         cmd = os.environ.get("LIGHTS_CAPTURE")
         cmd = cmd.split() if cmd else [
-            "parec", f"--device={self._source()}", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1",
+            "parec", f"--device={self._source()}", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
             "--latency-msec=60", "--client-name=Z337 music lights"]
         return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def _run(self, stop, previous):
         if previous:
             previous.join(timeout=8)
-        threading.Thread(target=self._watch_ha, args=(stop,), daemon=True).start()
+        for job in (self._watch_ha, self._joiner):
+            threading.Thread(target=job, args=(stop,), daemon=True).start()
         while not stop.is_set():
             try:
                 self._listen(stop)
@@ -351,61 +386,72 @@ class Show:
                 self._set_status(stop, "error")
                 stop.wait(5)
 
+    def _lamps(self):
+        return [(b["mac"], self.cfg["roles"].get(b["mac"], "auto")) for b in self.bulbs]
+
+    def _palette(self):
+        import engine
+        if self.cfg["palette"] == "cover":
+            return (self.song and self.song.palette) or engine.PALETTES["neon"]
+        return engine.PALETTES[self.cfg["palette"]]
+
     def _listen(self, stop):
+        import engine
+        import numpy as np
         proc = self._capture()
         # A stopped recorder ends the blocking read below.
         threading.Thread(target=lambda: (stop.wait(), proc.kill()), daemon=True).start()
-        det, bulbs, queue = BeatDetector(), [], []
-        env = quiet = 0.0
-        sent, sent_at, retry = None, 0.0, 0.0
-        clock = time.monotonic
-        last = heard = clock()
+        eng, line = engine.Engine(), collections.deque(maxlen=int(.8 / engine.DT) + 2)
+        size = engine.HOP * 2
         try:
             while not stop.is_set():
-                raw = proc.stdout.read(FRAME * 2)
-                if len(raw) < FRAME * 2:
+                raw = proc.stdout.read(size)
+                if len(raw) < size:
                     if not stop.is_set():
                         raise RuntimeError("recording stopped: " + proc.stderr.read(300).decode(errors="replace").strip())
                     break
-                now = clock()
-                c = dict(self.cfg)
-                rms, strength = det.feed(array.array("h", raw), now, c["sensitivity"])
-                if rms > SILENCE_RMS:
-                    heard = now
-                if now - heard > SILENCE_S:
-                    if bulbs:
-                        self._give_back(bulbs)
-                        bulbs, sent, queue = [], None, []
-                    self._set_status(stop, "waiting")
+                cfg = self.cfg
+                with self.lock:
+                    lamps, bulbs = self._lamps(), list(self.bulbs)
+                frame = eng.feed(np.frombuffer(raw, "<i2"), cfg, lamps, self._palette())
+                if eng.quiet > RESTORE_S:
+                    if self.joining or bulbs:
+                        self._release()
+                        eng = engine.Engine()
+                        line.clear()
+                        self._set_status(stop, "waiting")
                     continue
-                if not bulbs:
-                    if rms <= SILENCE_RMS or now < retry:
+                if not self.joining:
+                    if frame["rms"] < engine.SILENCE_RMS:
+                        if self.status != "waiting":
+                            self._set_status(stop, "waiting")
                         continue
-                    bulbs = self._grab()
-                    retry = clock() + 5
-                    self._set_status(stop, "playing" if bulbs else "no_bulbs")
-                    last = heard = clock()
-                    continue
-                if strength:
-                    queue.append((now + c["delay_ms"] / 1000, strength))
-                env *= math.exp(-(now - last) / 0.28)
-                last = now
-                hit = False
-                while queue and queue[0][0] <= now:
-                    env, hit = max(env, queue.pop(0)[1]), True
-                floor = max(10, c["peak"] * (1 - c["depth"] / 100))
-                level = round(max(10, floor + (c["peak"] - floor) * env))
-                if hit or (now - sent_at >= SEND_GAP and (sent is None or abs(level - sent) >= 2)):
-                    if not stop.is_set():
-                        self._dim(bulbs, level)
-                    sent, sent_at = level, now
+                    self.joining = True
+                line.append(frame)
+                now = time.monotonic()
+                for b in bulbs:
+                    back = round((cfg["delay_ms"] + cfg["delays"].get(b["mac"], 0)) / 1000 / engine.DT)
+                    if back >= len(line) or stop.is_set():
+                        continue
+                    shown = line[-1 - back]
+                    if b["mac"] not in shown["lamps"]:
+                        continue
+                    hit = shown["hit"]
+                    if hit:
+                        # A flash too soon after the last one is late audio arriving in a burst.
+                        gap = now - b["hit"]
+                        if gap >= engine.FLASH_GAP * .9:
+                            b["hit"] = now
+                        elif gap > .07:
+                            hit = False
+                    self._send(b, shown["lamps"][b["mac"]], now, hit)
+                self.live = {"bpm": round(eng.tempo.bpm) if eng.tempo.bpm else None, "drops": eng.drops,
+                             "lamps": {k: [round(c * 255) for c in v[:3]] + [round(v[3], 2), round(v[4], 2)]
+                                       for k, v in frame["lamps"].items()}}
         finally:
             proc.kill()
             proc.wait()
-            if bulbs and getattr(stop, "restore", True):
-                time.sleep(0.1)
-                self._give_back(bulbs)
-            self._forget_back()
+            self._release(getattr(stop, "restore", True))
 
     def _watch_ha(self, stop):
         """If a light is switched off in Home Assistant (dashboard, remote, automation), end the

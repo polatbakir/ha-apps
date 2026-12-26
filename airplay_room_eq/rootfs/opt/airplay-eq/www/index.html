@@ -74,6 +74,20 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:.95}
 .toast.err{background:var(--danger);color:#fff}
+.now{display:flex;gap:10px;align-items:center;margin:10px 0 4px;min-height:46px}
+.now .m{flex:1;min-width:0}
+.now .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.now .sub{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.orb{width:40px;height:40px;border-radius:50%;flex:none;background:var(--chip);border:1px solid var(--line);transition:background .12s linear,box-shadow .12s linear}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+.opts button{padding:7px 11px;font-size:14px;border-radius:999px;display:inline-flex;gap:7px;align-items:center}
+.opts button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-weak);font-weight:600}
+.sw{width:34px;height:12px;border-radius:6px;display:inline-block}
+.lab{font-size:12px;color:var(--muted);margin-bottom:4px}
+.lb{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.lb input[type=checkbox]{width:20px;height:20px;flex:none}
+.lb .name{flex:1 1 110px}
+.lb select{flex:0 1 128px;width:auto}
 .empty{color:var(--muted);font-size:13px;padding:6px 2px}
 .note{font-size:12px;color:var(--muted);margin-top:6px}
 </style>
@@ -137,15 +151,21 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
       <label class="switch" title="Müzik ışıklarını aç/kapat"><input type="checkbox" id="lsw" aria-label="Müzik ışıkları"><span></span></label>
     </div>
     <div class="note" id="lstat"></div>
-    <div class="flist" id="lbulbs" style="margin:8px 0"></div>
-    <button class="small" id="lscan">Ampulleri bul</button>
+    <div class="now"><div class="m"><div class="nm" id="lsong"></div><div class="sub" id="lbpm"></div></div><div class="row" id="lorbs" aria-hidden="true"></div></div>
+    <div class="lab">Mod</div>
+    <div class="opts" id="lmode"></div>
+    <div class="note" id="lmodenote" style="margin:-6px 0 12px"></div>
+    <div id="lpalwrap"><div class="lab">Renkler</div><div class="opts" id="lpal"></div></div>
+    <div class="lab">Ampuller</div>
+    <div id="lbulbs"></div>
+    <button class="small" id="lscan" style="margin-top:6px">Ampulleri bul</button>
     <div class="grid2" style="margin-top:12px">
       <label class="f"><span>Vuruş şiddeti <b id="ldepthv"></b></span><input type="range" id="ldepth" min="10" max="90" step="5"></label>
       <label class="f"><span>En yüksek parlaklık <b id="lpeakv"></b></span><input type="range" id="lpeak" min="20" max="100" step="5"></label>
       <label class="f"><span>Hassasiyet <b id="lsensitivityv"></b></span><input type="range" id="lsensitivity" min="0" max="100" step="5"></label>
       <label class="f"><span>Gecikme <b id="ldelay_msv"></b></span><input type="range" id="ldelay_ms" min="0" max="500" step="10"></label>
     </div>
-    <div class="note">Işık sesten önce yanıyorsa gecikmeyi artır. Yanıp sönme saniyede 3'ün altında tutulur; yine de ışığa duyarlı epilepsisi olan biri varken açma.</div>
+    <div class="note">Işık sesten önce yanıyorsa gecikmeyi artır. Vuruşlar saniyede 3'ü geçmez. Ampullerden biri geç kalıyorsa diğerine ek gecikme ver. Işığa duyarlı epilepsisi olan biri varken kullanma.</div>
   </div>
 
   <div class="card">
@@ -520,8 +540,15 @@ $("pover").onclick=async()=>{
 };
 
 // ---------------------------------------------------------------- music lights
-const LS = {off:"Kapalı. Uygulama yeniden başladığında da kapalı başlar.", waiting:"Açık, müzik bekleniyor.", playing:"Işıklar müziği takip ediyor.",
+const LS = {off:"Kapalı. Uygulama yeniden başladığında da kapalı başlar.", waiting:"Açık. Müzik başlayınca ışıklar katılır.", playing:"Işıklar müziği takip ediyor.",
   no_bulbs:"Müzik çalıyor ama seçili ampullerden açık olan yok.", error:"Ses dinlenemedi, yeniden deneniyor. Ayrıntı uygulama günlüğünde."};
+const LMODES = {auto:["Akıllı","Vuruşta parlar, melodiyle dalgalanır, drop'u yakalar. Ampuller farklı roller ve renkler alır, düzen şarkı boyunca değişir."],
+  club:["Kulüp","Daha sert vuruşlar, renkler vuruşla birden değişir."], flow:["Akış","Yanıp sönme yok. Renkler ve parlaklık yavaşça müzikle akar."],
+  pulse:["Nabız","Ampul kendi renginde kalır, yalnızca parlaklık vurur."]};
+const LPALS = {cover:["Albüm kapağı"], neon:["Neon",["#ff00b8","#00e1ff","#8c0dff","#0066ff"]], sunset:["Gün batımı",["#ff2e00","#ff1a78","#ff7a00","#c926ff"]],
+  ocean:["Okyanus",["#00b3ff","#0dffcf","#0038ff","#33ffff"]], forest:["Orman",["#05ff00","#d2ff0d","#0dff8a","#ffb800"]], fire:["Ateş",["#ff0000","#ff4d00","#ff9900"]],
+  rainbow:["Gökkuşağı",["#f00","#ff0","#0f0","#0ff","#00f","#f0f"]]};
+const LROLES = {auto:"Otomatik", beat:"Vuruş", melody:"Melodi", all:"Hepsi"};
 const LKEYS = {depth:"%", peak:"%", sensitivity:"%", delay_ms:" ms"};
 const lval = (k,v) => LKEYS[k]==="%" ? "%"+v : v+LKEYS[k];
 function renderLights(){
@@ -529,11 +556,44 @@ function renderLights(){
   $("lsw").checked=l.on; $("lsw").disabled=!l.on && !l.bulbs.length;
   $("lstat").textContent = !l.bulbs.length ? "Önce ampulleri bulup en az birini seç." : (LS[l.status]||l.status);
   for(const k in LKEYS){ if(document.activeElement!==$("l"+k)) $("l"+k).value=l[k]; $("l"+k+"v").textContent=lval(k,$("l"+k).value); }
-  $("lbulbs").innerHTML = l.found.map(b=>`<div class="fi"><label class="v" style="align-items:center"><input type="checkbox" data-mac="${esc(b.mac)}" ${l.bulbs.includes(b.mac)?"checked":""}>
-    <span>WiZ ${esc(b.mac.slice(-6).toUpperCase())}</span><span style="color:var(--muted)">${esc(b.ip||"bulunamadı")}</span></label>
-    <button class="small" data-who="${esc(b.mac)}" ${l.on||!b.ip?"disabled":""}>Hangisi?</button></div>`).join("");
-  $("lbulbs").querySelectorAll("input").forEach(c=> c.onchange=()=> lights({bulbs:[...$("lbulbs").querySelectorAll("input:checked")].map(x=>x.dataset.mac)}));
-  $("lbulbs").querySelectorAll("button").forEach(b=> b.onclick=async()=>{ b.disabled=true; try{ await api("POST","api/lights/identify",{mac:b.dataset.who}); }catch(e){ toast(e.message,true); } b.disabled=false; });
+  const song=l.song||{};
+  $("lsong").textContent = song.title ? song.title+(song.artist? " · "+song.artist:"") : "Şarkı bilgisi yok";
+  $("lmode").innerHTML = Object.entries(LMODES).map(([k,v])=>`<button data-k="${k}" aria-pressed="${l.mode===k}">${v[0]}</button>`).join("");
+  $("lmodenote").textContent = LMODES[l.mode]?.[1]||"";
+  $("lpalwrap").hidden = l.mode==="pulse";
+  $("lpal").innerHTML = Object.entries(LPALS).map(([k,v])=>{ const c = k==="cover" ? (l.cover.length? l.cover.map(x=>`rgb(${x})`) : ["var(--grid2)","var(--grid2)"]) : v[1];
+    return `<button data-k="${k}" aria-pressed="${l.palette===k}"><span class="sw" style="background:linear-gradient(90deg,${c.length>1?c.join(","):c[0]+","+c[0]})"></span>${v[0]}</button>`; }).join("");
+  $("lmode").querySelectorAll("button").forEach(b=> b.onclick=()=> lights({mode:b.dataset.k}));
+  $("lpal").querySelectorAll("button").forEach(b=> b.onclick=()=> lights({palette:b.dataset.k}));
+  if($("lbulbs").contains(document.activeElement) && document.activeElement.matches(".name,select,[type=range]")) return;
+  const many = l.bulbs.length>1 && l.mode!=="pulse";
+  $("lbulbs").innerHTML = l.found.map(b=>{ const m=esc(b.mac), role=l.roles[b.mac]||"auto"; return `<div class="lb">
+    <input type="checkbox" data-mac="${m}" aria-label="Kullan" ${l.bulbs.includes(b.mac)?"checked":""}>
+    <input class="name" data-mac="${m}" maxlength="30" aria-label="Ampul adı" value="${esc(l.names[b.mac]||"")}" placeholder="WiZ ${m.slice(-6).toUpperCase()}${b.ip?"":" (bulunamadı)"}">
+    ${many&&l.bulbs.includes(b.mac)? `<select data-mac="${m}" aria-label="Rol">${Object.entries(LROLES).map(([k,v])=>`<option value="${k}" ${k===role?"selected":""}>${v}</option>`).join("")}</select>`:""}
+    <button class="small" data-who="${m}" ${l.on||!b.ip?"disabled":""}>Hangisi?</button>
+    ${l.bulbs.length>1&&l.bulbs.includes(b.mac)? `<label class="f" style="flex:1 1 150px"><span>Ek gecikme <b>${l.delays[b.mac]||0} ms</b></span><input type="range" data-mac="${m}" min="0" max="300" step="10" value="${l.delays[b.mac]||0}"></label>`:""}</div>`; }).join("");
+  const on = sel => $("lbulbs").querySelectorAll(sel);
+  on("input[type=checkbox]").forEach(c=> c.onchange=()=> lights({bulbs:[...on("input[type=checkbox]:checked")].map(x=>x.dataset.mac)}));
+  on("input.name").forEach(c=> c.onchange=()=> lights({names:{[c.dataset.mac]:c.value.trim()||c.placeholder.slice(0,10)}}));
+  on("input[type=range]").forEach(c=>{ c.oninput=()=> c.previousElementSibling.lastElementChild.textContent=c.value+" ms"; c.onchange=()=>{ c.blur(); lights({delays:{[c.dataset.mac]:+c.value}}); }; });
+  on("select").forEach(c=> c.onchange=()=>{ c.blur(); lights({roles:{[c.dataset.mac]:c.value}}); });
+  on("button").forEach(b=> b.onclick=async()=>{ b.disabled=true; try{ await api("POST","api/lights/identify",{mac:b.dataset.who}); }catch(e){ toast(e.message,true); } b.disabled=false; });
+}
+async function liveLoop(){
+  let wait=1500;
+  try{
+    const l=S.state?.lights, r=$("lorbs").getBoundingClientRect();
+    if(l && l.on && document.visibilityState==="visible" && r.top<innerHeight && r.bottom>0){
+      const v=await api("GET","api/lights/live"), lamps=Object.entries(v.lamps||{}); wait=140;
+      $("lbpm").textContent = lamps.length? (v.bpm? v.bpm+" BPM":"Tempo aranıyor")+(v.drops? " · "+v.drops+" drop":""):"";
+      if($("lorbs").children.length!==lamps.length) $("lorbs").innerHTML=lamps.map(()=>'<div class="orb"></div>').join("");
+      lamps.forEach(([m,[r,g,b,w,lv]],i)=>{ const e=$("lorbs").children[i], mix=c=>Math.round(c+(255-c)*w*.8);
+        const col = l.mode==="pulse"? "255,236,205" : [mix(r),mix(g),mix(b)].join(",");
+        e.style.background=`rgba(${col},${.15+.85*lv})`; e.style.boxShadow=`0 0 ${Math.round(26*lv)}px rgba(${col},${.8*lv})`; });
+    } else if(l && !l.on && $("lorbs").children.length){ $("lorbs").innerHTML=""; $("lbpm").textContent=""; }
+  }catch(e){ wait=3000; }
+  setTimeout(liveLoop, wait);
 }
 async function lights(body){
   try{ setState(await api("POST","api/lights",body), true); }catch(e){ toast("Değiştirilemedi: "+e.message, true); renderLights(); }
@@ -555,7 +615,7 @@ async function boot(){
 }
 window.addEventListener("resize", resize);
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", ()=>{ renderLegend(); draw(); renderPresets(); });
-boot();
+boot(); liveLoop();
 </script>
 </body>
 </html>

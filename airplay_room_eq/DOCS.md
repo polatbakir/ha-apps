@@ -58,20 +58,50 @@ name starts with "4 ".
 
 ## Music lights
 
-WiZ bulbs can pulse on the beat of the music this app plays. In the panel, press
-**Ampulleri bul**, pick bulbs (**Hangisi?** blinks one), then switch **Müzik ışıkları** on.
+WiZ bulbs follow the music this app plays. In the panel, press **Ampulleri bul**, pick bulbs
+(**Hangisi?** blinks one), then switch **Müzik ışıkları** on.
 
-- It is off by default, and off again after every app restart. While it is off, nothing is
-  recorded and nothing is sent to the bulbs.
-- Only bulbs that are switched on take part. They keep their color; only brightness moves.
-  About 3 seconds after the music stops, their previous look comes back.
+Modes:
+
+- **Akıllı** (auto): kicks and snares flash, melody and bass move the light in between, breaks
+  get darker and drops burst. With two or more bulbs, each gets its own colors and part, and
+  the arrangement changes every 32 beats: kick against snare, ping-pong, swapped, and all
+  together after a drop. Songs without beats get slow movement instead.
+- **Kulüp** (club): harder and whiter hits; colors jump on the beat.
+- **Akış** (flow): no flashes, only slow color and brightness.
+- **Nabız** (pulse): bulbs keep their own color; only brightness follows the kick.
+
+**Albüm kapağı** takes the colors from the playing song's cover, sent by the iPhone over AirPlay
+(neon until a cover arrives). Bulbs can be named and given a fixed role.
+
+If one bulb reacts later than the other, give the faster one some **Ek gecikme** (extra delay).
+
+Good to know:
+
+- Off by default, and off again after every app restart. While it is off, the sound is not
+  analyzed and nothing is sent to the bulbs.
+- Only bulbs that are switched on take part; one switched on later joins within seconds. Six
+  seconds after the music stops, their previous look comes back.
 - Switching any light off or toggling it through Home Assistant ends the mode.
 - The app reads PulseAudio's monitor of the output (no microphone) and talks to the bulbs
   over UDP port 38899, so **Allow Local Communication** must be on in the WiZ app.
-- Flashes stay under 3 a second. Don't use it around people with photosensitive epilepsy.
+- Matter bulbs report every change to Home Assistant, so the recorder writes several rows a second
+  while the lights play. For daily use, exclude those lights from the recorder.
+- Beats flash under 3 times a second. Don't use it around people with photosensitive epilepsy.
 
 From Home Assistant: `hassio.app_stdin` with `input: lights_on`, `lights_off` or
-`lights_toggle`. If `input_boolean.z337_lights` exists, the app keeps it in step.
+`lights_toggle`, or an object to set anything:
+
+```yaml
+action: hassio.app_stdin
+data:
+  app: <this app>
+  input:
+    lights: {on: true, mode: club, palette: neon, depth: 80}
+```
+
+Modes: auto, club, flow, pulse. Palettes: cover, neon, sunset, ocean, forest, fire, rainbow.
+If `input_boolean.z337_lights` exists, the app keeps it in step.
 
 ## Volume
 
