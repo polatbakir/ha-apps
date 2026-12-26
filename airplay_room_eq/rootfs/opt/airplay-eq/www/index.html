@@ -132,6 +132,23 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
   </div>
 
   <div class="card">
+    <div class="row">
+      <h2 style="margin:0;flex:1">Müzik ışıkları</h2>
+      <label class="switch" title="Müzik ışıklarını aç/kapat"><input type="checkbox" id="lsw" aria-label="Müzik ışıkları"><span></span></label>
+    </div>
+    <div class="note" id="lstat"></div>
+    <div class="flist" id="lbulbs" style="margin:8px 0"></div>
+    <button class="small" id="lscan">Ampulleri bul</button>
+    <div class="grid2" style="margin-top:12px">
+      <label class="f"><span>Vuruş şiddeti <b id="ldepthv"></b></span><input type="range" id="ldepth" min="10" max="90" step="5"></label>
+      <label class="f"><span>En yüksek parlaklık <b id="lpeakv"></b></span><input type="range" id="lpeak" min="20" max="100" step="5"></label>
+      <label class="f"><span>Hassasiyet <b id="lsensitivityv"></b></span><input type="range" id="lsensitivity" min="0" max="100" step="5"></label>
+      <label class="f"><span>Gecikme <b id="ldelay_msv"></b></span><input type="range" id="ldelay_ms" min="0" max="500" step="10"></label>
+    </div>
+    <div class="note">Işık sesten önce yanıyorsa gecikmeyi artır. Yanıp sönme saniyede 3'ün altında tutulur; yine de ışığa duyarlı epilepsisi olan biri varken açma.</div>
+  </div>
+
+  <div class="card">
     <h2>Presetler</h2>
     <div class="row" style="margin-bottom:10px">
       <input id="pname" placeholder="Yeni preset adı" style="flex:1;min-width:140px">
@@ -402,7 +419,7 @@ function setState(st, keepEditor){
   $("preamp").placeholder = st.base_preamp==null? "otomatik" : String(st.base_preamp);
   const eff=st.effective||{};
   $("prenote").textContent = `Çalan preamp: ${eff.preamp_db!=null? fmtDb(eff.preamp_db):"—"}. Boş bırakırsan uygulama ayarındaki değer (${st.base_preamp==null?"otomatik":fmtDb(st.base_preamp)}) kullanılır; boost varsa klip olmaması için otomatik düşürülür.`;
-  renderStatus(); renderFilters(); renderPresets(); fillEditor(); updateBar(); draw();
+  renderStatus(); renderFilters(); renderPresets(); renderLights(); fillEditor(); updateBar(); draw();
 }
 function renderStatus(){
   const st=S.state, a=st.active;
@@ -501,6 +518,31 @@ $("pover").onclick=async()=>{
     setState(r.state,true); toast("Güncellendi: "+r.preset.name); }
   catch(e){ toast(e.message,true); }
 };
+
+// ---------------------------------------------------------------- music lights
+const LS = {off:"Kapalı. Uygulama yeniden başladığında da kapalı başlar.", waiting:"Açık, müzik bekleniyor.", playing:"Işıklar müziği takip ediyor.",
+  no_bulbs:"Müzik çalıyor ama seçili ampullerden açık olan yok.", error:"Ses dinlenemedi, yeniden deneniyor. Ayrıntı uygulama günlüğünde."};
+const LKEYS = {depth:"%", peak:"%", sensitivity:"%", delay_ms:" ms"};
+const lval = (k,v) => LKEYS[k]==="%" ? "%"+v : v+LKEYS[k];
+function renderLights(){
+  const l=S.state?.lights; if(!l) return;
+  $("lsw").checked=l.on; $("lsw").disabled=!l.on && !l.bulbs.length;
+  $("lstat").textContent = !l.bulbs.length ? "Önce ampulleri bulup en az birini seç." : (LS[l.status]||l.status);
+  for(const k in LKEYS){ if(document.activeElement!==$("l"+k)) $("l"+k).value=l[k]; $("l"+k+"v").textContent=lval(k,$("l"+k).value); }
+  $("lbulbs").innerHTML = l.found.map(b=>`<div class="fi"><label class="v" style="align-items:center"><input type="checkbox" data-mac="${esc(b.mac)}" ${l.bulbs.includes(b.mac)?"checked":""}>
+    <span>WiZ ${esc(b.mac.slice(-6).toUpperCase())}</span><span style="color:var(--muted)">${esc(b.ip||"bulunamadı")}</span></label>
+    <button class="small" data-who="${esc(b.mac)}" ${l.on||!b.ip?"disabled":""}>Hangisi?</button></div>`).join("");
+  $("lbulbs").querySelectorAll("input").forEach(c=> c.onchange=()=> lights({bulbs:[...$("lbulbs").querySelectorAll("input:checked")].map(x=>x.dataset.mac)}));
+  $("lbulbs").querySelectorAll("button").forEach(b=> b.onclick=async()=>{ b.disabled=true; try{ await api("POST","api/lights/identify",{mac:b.dataset.who}); }catch(e){ toast(e.message,true); } b.disabled=false; });
+}
+async function lights(body){
+  try{ setState(await api("POST","api/lights",body), true); }catch(e){ toast("Değiştirilemedi: "+e.message, true); renderLights(); }
+}
+$("lsw").onchange=()=> lights({on:$("lsw").checked});
+for(const k in LKEYS){ $("l"+k).oninput=()=> $("l"+k+"v").textContent=lval(k,$("l"+k).value); $("l"+k).onchange=()=> lights({[k]:+$("l"+k).value}); }
+$("lscan").onclick=async()=>{ $("lscan").disabled=true; $("lscan").textContent="Aranıyor…";
+  try{ setState(await api("POST","api/lights/scan"), true); if(!S.state.lights.found.length) toast("Ampul bulunamadı. WiZ uygulamasında yerel iletişim açık mı?", true); }catch(e){ toast(e.message,true); }
+  $("lscan").disabled=false; $("lscan").textContent="Ampulleri bul"; };
 
 // ---------------------------------------------------------------- boot + polling
 async function refresh(){ try{ const st=await api("GET","api/state"); if(!S.state || st.rev!==S.state.rev) setState(st,false); }catch(e){} }

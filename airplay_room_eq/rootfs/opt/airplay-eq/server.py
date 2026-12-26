@@ -4,7 +4,8 @@
 - HTTP: the panel page plus a small JSON API to read the state, apply a filter set live,
   switch the EQ, and manage presets. Only Home Assistant's Ingress proxy may connect.
 - stdin: Home Assistant's hassio.app_stdin action. Commands: eq_on, eq_off, eq_toggle,
-  and preset:<name> to play a saved preset.
+  preset:<name> to play a saved preset, and lights_on, lights_off, lights_toggle for the
+  music lights (lights.py).
 
 A new filter set is applied by writing new impulse responses and pointing Shairport Sync
 at them over D-Bus, so nothing restarts and the level doesn't jump.
@@ -23,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import eqgen  # noqa: E402
+import lights  # noqa: E402
 import presets  # noqa: E402
 
 DATA_DIR = os.environ.get("EQ_DATA_DIR", "/data")
@@ -35,6 +37,7 @@ ROOM = os.path.join(HERE, "room.json")
 PORT = int(os.environ.get("EQ_PANEL_PORT", "8742"))
 ALLOWED = {"172.30.32.2", "127.0.0.1", "::1"}
 SWITCH_ENTITY = os.environ.get("EQ_SWITCH_ENTITY", "input_boolean.z337_eq")
+LIGHTS_ENTITY = os.environ.get("EQ_LIGHTS_ENTITY", "input_boolean.z337_lights")
 SENSOR_ENTITY = os.environ.get("EQ_SENSOR_ENTITY", "sensor.z337_eq_preset")
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 
@@ -112,12 +115,12 @@ def in_background(fn, *args):
     threading.Thread(target=fn, args=args, daemon=True).start()
 
 
-def sync_switch(on):
-    """Keep the Home Assistant EQ switch in step when the panel changes the EQ."""
-    st = ha_call("GET", f"/states/{SWITCH_ENTITY}")
+def sync_switch(on, entity=SWITCH_ENTITY):
+    """Keep a Home Assistant switch in step with what this app is doing."""
+    st = ha_call("GET", f"/states/{entity}")
     if not st or st.get("state") == ("on" if on else "off"):
         return
-    ha_call("POST", f"/services/input_boolean/turn_{'on' if on else 'off'}", {"entity_id": SWITCH_ENTITY})
+    ha_call("POST", f"/services/input_boolean/turn_{'on' if on else 'off'}", {"entity_id": entity})
 
 
 def publish():
@@ -147,6 +150,23 @@ def describe(f):
 
 # ---------------------------------------------------------------- state and actions
 
+def lights_changed():
+    REV["n"] += 1
+
+
+SHOW = lights.Show(os.path.join(DATA_DIR, "lights.json"), log, lights_changed, TOKEN)
+
+
+def sync_lights():
+    """The show can also end by itself, so the Home Assistant switch follows its real state."""
+    shown = None
+    while True:
+        if SHOW.on != shown:
+            shown = SHOW.on
+            sync_switch(shown, LIGHTS_ENTITY)
+        time.sleep(1)
+
+
 def snapshot():
     data = presets.load()
     act = data.get("active") or {"preset_id": None, "filters": [], "preamp": None}
@@ -161,6 +181,7 @@ def snapshot():
                    "filters": act.get("filters", []), "preamp": act.get("preamp"), "modified": modified,
                    "since": act.get("since")},
         "presets": data["presets"],
+        "lights": SHOW.snapshot(),
         "base_preamp": option_preamp(),
         "effective": {"preamp_db": report.get("preamp_db"), "max_boost_db": report.get("max_boost_db")},
     }
@@ -343,6 +364,18 @@ class Handler(BaseHTTPRequestHandler):
                 b = self._body()
                 apply_filters(b.get("filters", []), b.get("preamp"), b.get("preset_id"))
                 return self._send(200, snapshot())
+            if method == "POST" and path == "/api/lights":
+                b = self._body()
+                SHOW.configure({k: v for k, v in b.items() if k != "on"})
+                if "on" in b:
+                    SHOW.switch(bool(b["on"]))
+                return self._send(200, snapshot())
+            if method == "POST" and path == "/api/lights/scan":
+                SHOW.scan()
+                return self._send(200, snapshot())
+            if method == "POST" and path == "/api/lights/identify":
+                SHOW.identify(str(self._body().get("mac", "")).lower())
+                return self._send(200, snapshot())
             if method == "POST" and path == "/api/presets":
                 p = save_preset(self._body())
                 return self._send(200, {"preset": p, "state": snapshot()})
@@ -362,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
                     delete_preset(pid)
                     return self._send(200, snapshot())
             return self._send(404, {"error": "not found"})
-        except presets.PresetError as exc:
+        except (presets.PresetError, lights.LightError) as exc:
             return self._send(400, {"error": str(exc)})
         except Exception as exc:  # noqa: BLE001 - report to the panel instead of dropping the request
             log(f"{method} {path} failed: {exc}")
@@ -383,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
 
 # ---------------------------------------------------------------- stdin commands
 
-COMMAND = re.compile(r"eq_(on|off|toggle)|preset\s*[:=]\s*([^\"\n\r]+?)\s*(?=[\"\n\r])")
+COMMAND = re.compile(r"\b(eq|lights)_(on|off|toggle)\b|preset\s*[:=]\s*([^\"\n\r]+?)\s*(?=[\"\n\r])")
 
 
 def unescape(text):
@@ -413,11 +446,17 @@ def stdin_loop():
             last = m.end()
             try:
                 if m.group(1):
-                    cmd = m.group(1)
+                    cmd = m.group(2)
+                    if m.group(1) == "lights":
+                        try:
+                            SHOW.switch((not SHOW.on) if cmd == "toggle" else cmd == "on")
+                        finally:
+                            in_background(sync_switch, SHOW.on, LIGHTS_ENTITY)
+                        continue
                     cur = bool(read_json(STATE, {}).get("on", True))
                     switch_eq((not cur) if cmd == "toggle" else cmd == "on", from_panel=False)
                 else:
-                    apply_preset(unescape(m.group(2)))
+                    apply_preset(unescape(m.group(3)))
             except Exception as exc:  # noqa: BLE001
                 log(f"Command failed: {exc}")
         buf = buf[last:][-512:]
@@ -445,6 +484,8 @@ def main():
         time.sleep(8)
         publish()
     threading.Thread(target=late_publish, daemon=True).start()
+    threading.Thread(target=sync_lights, daemon=True).start()
+    SHOW.recover()
     serve()
 
 

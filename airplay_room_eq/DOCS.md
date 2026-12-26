@@ -56,6 +56,23 @@ level, so the volume doesn't jump. The choice survives restarts until you change
 `input: "preset:4 · Punchy"` plays a saved preset by name; `preset:4` plays the preset whose
 name starts with "4 ".
 
+## Music lights
+
+WiZ bulbs can pulse on the beat of the music this app plays. In the panel, press
+**Ampulleri bul**, pick bulbs (**Hangisi?** blinks one), then switch **Müzik ışıkları** on.
+
+- It is off by default, and off again after every app restart. While it is off, nothing is
+  recorded and nothing is sent to the bulbs.
+- Only bulbs that are switched on take part. They keep their color; only brightness moves.
+  About 3 seconds after the music stops, their previous look comes back.
+- Switching any light off or toggling it through Home Assistant ends the mode.
+- The app reads PulseAudio's monitor of the output (no microphone) and talks to the bulbs
+  over UDP port 38899, so **Allow Local Communication** must be on in the WiZ app.
+- Flashes stay under 3 a second. Don't use it around people with photosensitive epilepsy.
+
+From Home Assistant: `hassio.app_stdin` with `input: lights_on`, `lights_off` or
+`lights_toggle`. If `input_boolean.z337_lights` exists, the app keeps it in step.
+
 ## Volume
 
 **Volume curve** `flat` makes every step of the iPhone or Apple TV volume change the level
